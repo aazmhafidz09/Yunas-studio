@@ -27,6 +27,7 @@ use App\Http\Controllers\User\AccountController;
 use App\Http\Controllers\PhotoSelectionController;
 use App\Http\Controllers\EditingCapacityController;
 use App\Http\Controllers\PromoController;
+use App\Http\Controllers\GeminiPromoController;
 use App\Http\Controllers\BookingAdditionalApprovalController;
  
 
@@ -145,6 +146,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/bagikan-promo/{promo}/recipients', [PromoController::class, 'recipients'])->name('promos.recipients');
     Route::delete('/bagikan-promo/{promo}', [PromoController::class, 'destroy'])->name('promos.destroy');
     Route::post('/bagikan-promo/log-share', [PromoController::class, 'logShare'])->name('promos.log-share');
+    Route::post('/bagikan-promo/ai/generate', [GeminiPromoController::class, 'generate'])->name('promos.ai.generate');
+    Route::post('/bagikan-promo/ai/settings', [GeminiPromoController::class, 'saveSettings'])->name('promos.ai.settings');
+    Route::post('/bagikan-promo/ai/models', [GeminiPromoController::class, 'listModels'])->name('promos.ai.models');
+    Route::delete('/bagikan-promo/ai/settings', [GeminiPromoController::class, 'deleteKey'])->name('promos.ai.delete-key');
 
 
     Route::prefix('transaksi/{transaksi}')->name('transaksi.')->group(function () {

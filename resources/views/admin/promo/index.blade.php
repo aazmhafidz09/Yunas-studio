@@ -244,7 +244,17 @@
                         </div>
 
                         <div class="mb-3">
-                            <label for="promoContentInput" class="form-label fw-semibold">Isi Promo <span class="text-danger">*</span></label>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <label for="promoContentInput" class="form-label fw-semibold mb-0">Isi Promo <span class="text-danger">*</span></label>
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-soft-primary" id="aiPromoGenerateBtn" onclick="generateAiPromo()">
+                                        <i class="uil-robot me-1"></i>Buat dengan AI
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="openGeminiKeyModal()" title="Set API Key Gemini">
+                                        <i class="uil-key-skeleton"></i>
+                                    </button>
+                                </div>
+                            </div>
                             <textarea id="promoContentInput"
                                       name="content"
                                       class="form-control"
@@ -252,6 +262,7 @@
                                       maxlength="5000"
                                       placeholder="Tulis isi pesan promo yang akan langsung dikirim ke WhatsApp pelanggan..."
                                       required>{{ old('content') }}</textarea>
+                            <small class="text-muted d-none" id="aiPromoNote"></small>
                         </div>
 
                         <div class="mb-3">
@@ -707,6 +718,68 @@
             </div>
         </div>
     </div>
+
+    {{-- MODAL SET API KEY GEMINI --}}
+    <div class="modal fade" id="geminiKeyModal" tabindex="-1" aria-labelledby="geminiKeyModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="geminiKeyModalLabel"><i class="uil-key-skeleton me-1 text-primary"></i>Pengaturan Gemini API</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted font-size-13 mb-3">
+                        Dapatkan API key gratis di
+                        <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+                        API key disimpan terenkripsi di server.
+                    </p>
+                    <div class="mb-2 font-size-13">
+                        Status:
+                        <span id="geminiKeyStatus" class="fw-semibold {{ $geminiMaskedKey ? 'text-success' : 'text-danger' }}">
+                            {{ $geminiMaskedKey ? 'Terpasang (' . $geminiMaskedKey . ')' : 'Belum diatur' }}
+                        </span>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">API Key</label>
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="geminiKeyInput" autocomplete="off"
+                                   placeholder="{{ $geminiMaskedKey ? 'Kosongkan jika tidak ingin mengganti' : 'AIza...' }}">
+                            <button class="btn btn-outline-secondary" type="button" onclick="toggleGeminiKeyVisibility()"><i class="uil-eye"></i></button>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Model</label>
+                        <div class="input-group">
+                            <select class="form-select" id="geminiModelInput">
+                                @php
+                                    $modelOptions = collect($geminiModels);
+                                    if (!$modelOptions->pluck('id')->contains($geminiModel)) {
+                                        $modelOptions->prepend(['id' => $geminiModel, 'name' => $geminiModel]);
+                                    }
+                                @endphp
+                                @foreach ($modelOptions as $m)
+                                    <option value="{{ $m['id'] }}" @selected($m['id'] === $geminiModel)>{{ $m['name'] }} ({{ $m['id'] }})</option>
+                                @endforeach
+                            </select>
+                            <button class="btn btn-outline-primary" type="button" id="geminiDetectBtn" onclick="detectGeminiModels()" title="Deteksi model dari API key">
+                                <i class="uil-sync me-1"></i>Deteksi
+                            </button>
+                        </div>
+                        <small class="text-muted" id="geminiModelHint">Daftar model otomatis dideteksi dari API key. Jika model terpilih sedang sibuk (503), sistem otomatis mencoba model flash lain.</small>
+                    </div>
+                    <div class="alert py-2 font-size-13 d-none mt-3 mb-0" id="geminiKeyMsg"></div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-danger {{ $geminiMaskedKey ? '' : 'd-none' }}" id="geminiKeyDeleteBtn" onclick="deleteGeminiKey()">
+                        <i class="uil-trash-alt me-1"></i>Hapus Key
+                    </button>
+                    <button type="button" class="btn btn-primary ms-auto" id="geminiKeySaveBtn" onclick="saveGeminiKey()">
+                        <i class="uil-save me-1"></i>Simpan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @section('script')
@@ -722,6 +795,194 @@
         ];
     });
 @endphp
+<script>
+    const AI_GENERATE_URL = @json(route('promos.ai.generate'));
+    const AI_SETTINGS_URL = @json(route('promos.ai.settings'));
+    const AI_DELETE_KEY_URL = @json(route('promos.ai.delete-key'));
+    const AI_MODELS_URL = @json(route('promos.ai.models'));
+    let geminiHasKey = @json((bool) $geminiMaskedKey);
+
+    function openGeminiKeyModal() {
+        document.getElementById('geminiKeyInput').value = '';
+        document.getElementById('geminiKeyMsg').classList.add('d-none');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('geminiKeyModal')).show();
+    }
+
+    function fillGeminiModelSelect(models, selected) {
+        const select = document.getElementById('geminiModelInput');
+        const current = selected || select.value;
+        select.innerHTML = '';
+        models.forEach((m) => {
+            const opt = document.createElement('option');
+            opt.value = m.id;
+            opt.textContent = m.name + ' (' + m.id + ')' + (m.blocked ? ' — tidak ada kuota' : '');
+            select.appendChild(opt);
+        });
+        const ids = models.map((m) => m.id);
+        select.value = ids.includes(current)
+            ? current
+            : (ids.includes('gemini-2.5-flash') ? 'gemini-2.5-flash' : (ids.find((id) => id.includes('flash')) || ids[0] || ''));
+    }
+
+    async function detectGeminiModels(silent = false) {
+        const btn = document.getElementById('geminiDetectBtn');
+        const hint = document.getElementById('geminiModelHint');
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        try {
+            const data = await aiFetch(AI_MODELS_URL, 'POST', {
+                api_key: document.getElementById('geminiKeyInput').value.trim(),
+            });
+            fillGeminiModelSelect(data.models, data.current);
+            hint.textContent = data.models.length + ' model terdeteksi untuk API key ini. Jika model terpilih sedang sibuk (503), sistem otomatis mencoba model flash lain.';
+        } catch (e) {
+            if (!silent) showGeminiKeyMsg(e.message, false);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = original;
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const keyModalEl = document.getElementById('geminiKeyModal');
+        keyModalEl?.addEventListener('shown.bs.modal', function () {
+            if (geminiHasKey) detectGeminiModels(true);
+        });
+        document.getElementById('geminiKeyInput')?.addEventListener('change', function () {
+            if (this.value.trim().length >= 20) detectGeminiModels();
+        });
+    });
+
+    function toggleGeminiKeyVisibility() {
+        const input = document.getElementById('geminiKeyInput');
+        input.type = input.type === 'password' ? 'text' : 'password';
+    }
+
+    function showGeminiKeyMsg(text, ok) {
+        const el = document.getElementById('geminiKeyMsg');
+        el.className = 'alert py-2 font-size-13 mt-3 mb-0 ' + (ok ? 'alert-success' : 'alert-danger');
+        el.textContent = text;
+    }
+
+    function updateGeminiKeyStatus(masked) {
+        geminiHasKey = !!masked;
+        const status = document.getElementById('geminiKeyStatus');
+        status.textContent = masked ? 'Terpasang (' + masked + ')' : 'Belum diatur';
+        status.className = 'fw-semibold ' + (masked ? 'text-success' : 'text-danger');
+        document.getElementById('geminiKeyDeleteBtn').classList.toggle('d-none', !masked);
+        document.getElementById('geminiKeyInput').placeholder = masked ? 'Kosongkan jika tidak ingin mengganti' : 'AIza...';
+    }
+
+    async function aiFetch(url, method, body) {
+        const res = await fetch(url, {
+            method,
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': CSRF_TOKEN,
+            },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+        if (!res.ok) {
+            const firstError = data.errors ? Object.values(data.errors)[0]?.[0] : null;
+            const err = new Error(firstError || data.message || ('Request gagal (' + res.status + ')'));
+            err.data = data;
+            throw err;
+        }
+        return data;
+    }
+
+    async function saveGeminiKey() {
+        const btn = document.getElementById('geminiKeySaveBtn');
+        btn.disabled = true;
+        try {
+            const data = await aiFetch(AI_SETTINGS_URL, 'POST', {
+                api_key: document.getElementById('geminiKeyInput').value.trim(),
+                model: document.getElementById('geminiModelInput').value.trim(),
+            });
+            updateGeminiKeyStatus(data.masked_key);
+            if (data.models && data.models.length) fillGeminiModelSelect(data.models, data.model);
+            document.getElementById('geminiKeyInput').value = '';
+            showGeminiKeyMsg(data.message, true);
+        } catch (e) {
+            showGeminiKeyMsg(e.message, false);
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function deleteGeminiKey() {
+        if (!confirm('Hapus API key Gemini?')) return;
+        try {
+            const data = await aiFetch(AI_DELETE_KEY_URL, 'DELETE');
+            updateGeminiKeyStatus(null);
+            showGeminiKeyMsg(data.message, true);
+        } catch (e) {
+            showGeminiKeyMsg(e.message, false);
+        }
+    }
+
+    async function generateAiPromo() {
+        if (!geminiHasKey) {
+            openGeminiKeyModal();
+            showGeminiKeyMsg('Set API key Gemini terlebih dahulu sebelum membuat promo dengan AI.', false);
+            return;
+        }
+
+        const nameInput = document.getElementById('promoNameInput');
+        const contentInput = document.getElementById('promoContentInput');
+        const promoName = (nameInput?.value || '').trim();
+        const currentContent = (contentInput?.value || '').trim();
+
+        if (!promoName && !currentContent) {
+            alert('Isi Nama Promo terlebih dahulu (boleh tambahkan detail promo di Isi Promo) sebelum membuat dengan AI.');
+            nameInput?.focus();
+            return;
+        }
+
+        const btn = document.getElementById('aiPromoGenerateBtn');
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        contentInput.readOnly = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Membuat...';
+        try {
+            const data = await aiFetch(AI_GENERATE_URL, 'POST', {
+                promo_name: promoName,
+                instruction: currentContent,
+            });
+            contentInput.value = data.content;
+            const note = document.getElementById('aiPromoNote');
+            if (note) {
+                note.textContent = data.fallback
+                    ? (data.switched
+                        ? 'Model sebelumnya tidak punya kuota, otomatis dipindah ke ' + data.model + '.'
+                        : 'Model utama sedang sibuk, pesan dibuat dengan ' + data.model + '.')
+                    : 'Dibuat dengan ' + data.model + '.';
+                note.classList.remove('d-none');
+            }
+            if (data.switched) {
+                const sel = document.getElementById('geminiModelInput');
+                if (sel && [...sel.options].some((o) => o.value === data.model)) sel.value = data.model;
+            }
+            contentInput.dispatchEvent(new Event('input', { bubbles: true }));
+            if (typeof refreshPreview === 'function') refreshPreview();
+        } catch (e) {
+            if (e.data?.need_key) {
+                openGeminiKeyModal();
+                showGeminiKeyMsg(e.message, false);
+            } else {
+                alert(e.message);
+            }
+        } finally {
+            btn.disabled = false;
+            contentInput.readOnly = false;
+            btn.innerHTML = original;
+        }
+    }
+</script>
 <script>
     const LOG_SHARE_URL = @json(route('promos.log-share'));
     const RECIPIENTS_URL_TEMPLATE = @json(route('promos.recipients', ['promo' => '__ID__']));
