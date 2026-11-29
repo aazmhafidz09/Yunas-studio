@@ -216,9 +216,24 @@ class TransaksiController extends Controller
             ->selectRaw('metode, SUM(amount) total, COUNT(*) n')->orderByDesc('total')->get();
         
         // 5. Get List Data
+        // Pembayaran aktif (tidak void) untuk kolom DP & Tanggal Lunas — eager load, tanpa N+1.
+        $listQuery->with(['pembayaran' => fn ($q) => $q->aktif()->orderBy('paid_at')]);
+
         $sortBy = $request->input('sort_by', 'created_at');
-        $sortDirection = $request->input('sort_direction', 'desc');
-        if (in_array($sortBy, ['total_price', 'created_at'])) {
+        $sortDirection = strtolower($request->input('sort_direction', 'desc')) === 'asc' ? 'asc' : 'desc';
+        if ($sortBy === 'tanggal_lunas') {
+            // Subquery MAX(paid_at) per transaksi (bukan join) agar baris tidak dobel.
+            $listQuery->select('transaksi.*')
+                ->selectSub(
+                    Pembayaran::selectRaw('MAX(paid_at)')
+                        ->whereColumn('pembayaran.transaksi_id', 'transaksi.transaction_id')
+                        ->whereNull('pembayaran.voided_at')
+                        ->whereIn('pembayaran.jenis', ['pelunasan', 'penuh']),
+                    'tanggal_lunas'
+                )
+                ->orderBy('tanggal_lunas', $sortDirection)
+                ->orderBy('transaksi.created_at', 'desc');
+        } elseif (in_array($sortBy, ['total_price', 'created_at'])) {
             $listQuery->orderBy($sortBy, $sortDirection);
         } else {
             $listQuery->orderBy('created_at', 'desc');

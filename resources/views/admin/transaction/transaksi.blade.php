@@ -428,7 +428,8 @@
                                     <th>Tipe Pembayaran</th>
                                     <th>Produk</th>
                                     <th>{!! sortable_header('Total Biaya', 'total_price', request()) !!}</th>
-                                    <th>{!! sortable_header('Tanggal', 'created_at', request()) !!}</th>
+                                    <th>{!! sortable_header('Tanggal Dibuat', 'created_at', request()) !!}</th>
+                                    <th>{!! sortable_header('Tanggal Lunas', 'tanggal_lunas', request()) !!}</th>
                                     <th>Status Pembayaran</th>
                                     <th>Status Pengerjaan</th>
                                     <th>Detail</th>
@@ -460,6 +461,13 @@
                                     ];
                                 @endphp
                                 @forelse($transactions as $transaksi)
+                                    @php
+                                        // Relasi pembayaran sudah difilter aktif (tidak void) & urut paid_at di controller.
+                                        $dpPayments = $transaksi->pembayaran->where('jenis', 'dp');
+                                        $lunasPayment = $transaksi->status === 'sudah dibayar'
+                                            ? $transaksi->pembayaran->whereIn('jenis', ['pelunasan', 'penuh'])->sortByDesc('paid_at')->first()
+                                            : null;
+                                    @endphp
                                     <tr data-process-status="{{ $transaksi->process_status }}" data-payment-status="{{ $transaksi->status }}">
                                         <td>
                                             <h6 class="mb-1">{{ $loop->iteration }}</h6>
@@ -475,6 +483,12 @@
                                         
                                         <td>
                                             <h6 class="mb-1">{{" Rp " . number_format($transaksi->dp_amount ?? 0, 0, ',', '.') }}</h6>
+                                            @if ($dpPayments->isNotEmpty())
+                                                <small class="text-muted d-block" title="Tanggal DP dibayar">
+                                                    <i class="bx bx-time-five"></i> {{ $dpPayments->first()->paid_at->format('d M Y, H:i') }}
+                                                    @if ($dpPayments->count() > 1) <span class="badge bg-light text-dark">+{{ $dpPayments->count() - 1 }} DP</span> @endif
+                                                </small>
+                                            @endif
                                         </td>
 
                                         {{-- Payment Type Column --}}
@@ -501,6 +515,13 @@
                                         </td>
                                         <td class="fw-bold"><a href="javascript:void(0);" class="clickable-price" data-bs-toggle="modal" data-bs-target="#detailModal{{ $transaksi->transaction_id }}">Rp {{ number_format($transaksi->total_price, 0, ',', '.') }}</a></td>
                                         <td>{{ $transaksi->created_at->format('d M Y, H:i') }}</td>
+                                        <td>
+                                            @if ($lunasPayment)
+                                                {{ $lunasPayment->paid_at->format('d M Y, H:i') }}
+                                            @else
+                                                <span class="text-muted">–</span>
+                                            @endif
+                                        </td>
                                         <td>
                                             {{-- Payment Status Dropdown with Modal Trigger --}}
                                             <form action="{{ route('transaksi.update-status', $transaksi->transaction_id) }}" method="POST" class="status-update-form">
@@ -692,7 +713,7 @@
                                         </td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="9" class="text-center">Data transaksi tidak ditemukan.</td></tr>
+                                    <tr><td colspan="12" class="text-center text-muted py-4">Data transaksi tidak ditemukan.</td></tr>
                                 @endforelse
                             </tbody>
                         </table>
