@@ -128,6 +128,9 @@ class PromoController extends Controller
             'processStatuses' => $this->processStatuses,
             'perPageOptions' => $perPageOptions,
             'perPage' => $perPage,
+            'geminiMaskedKey' => GeminiPromoController::maskedKey(),
+            'geminiModel' => GeminiPromoController::currentModel(),
+            'geminiModels' => GeminiPromoController::cachedModels(),
         ]);
     }
 
