@@ -25,6 +25,9 @@ use App\Http\Controllers\RescheduleController;
 use App\Http\Controllers\User\PhotoController;
 use App\Http\Controllers\User\AccountController;
 use App\Http\Controllers\PhotoSelectionController;
+use App\Http\Controllers\EditingCapacityController;
+use App\Http\Controllers\PromoController;
+use App\Http\Controllers\BookingAdditionalApprovalController;
  
 
 
@@ -130,6 +133,21 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/pilihan-foto/{transaksi}/reject', [PhotoSelectionController::class, 'reject'])->name('photo-selections.reject');
     Route::post('/pilihan-foto/{transaksi}/reopen', [PhotoSelectionController::class, 'reopen'])->name('photo-selections.reopen');
 
+    // Admin: kapasitas editing per hari & antrian editing
+    Route::get('/kapasitas-editing', [EditingCapacityController::class, 'index'])->name('editing-capacity.index');
+    Route::put('/kapasitas-editing/default', [EditingCapacityController::class, 'updateDefault'])->name('editing-capacity.update-default');
+    Route::post('/kapasitas-editing/date', [EditingCapacityController::class, 'storeDateOverride'])->name('editing-capacity.store-date');
+    Route::delete('/kapasitas-editing/date/{editingCapacity}', [EditingCapacityController::class, 'destroyDateOverride'])->name('editing-capacity.destroy-date');
+
+    // Admin: bagikan promo ke WhatsApp pelanggan dari data transaksi
+    Route::get('/bagikan-promo', [PromoController::class, 'index'])->name('promos.index');
+    Route::post('/bagikan-promo', [PromoController::class, 'store'])->name('promos.store');
+    Route::put('/bagikan-promo/{promo}', [PromoController::class, 'update'])->name('promos.update');
+    Route::patch('/bagikan-promo/{promo}/toggle', [PromoController::class, 'toggleStatus'])->name('promos.toggle');
+    Route::get('/bagikan-promo/{promo}/recipients', [PromoController::class, 'recipients'])->name('promos.recipients');
+    Route::delete('/bagikan-promo/{promo}', [PromoController::class, 'destroy'])->name('promos.destroy');
+    Route::post('/bagikan-promo/log-share', [PromoController::class, 'logShare'])->name('promos.log-share');
+
 
     Route::prefix('transaksi/{transaksi}')->name('transaksi.')->group(function () {
         Route::get('/select-for-edit', [TransaksiController::class, 'viewSelectForEdit'])->name('view-select-for-edit');
@@ -156,6 +174,11 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/reschedule', [RescheduleController::class, 'index'])->name('view-reschedule');
         Route::post('/reschedule/{id}/approve', [RescheduleController::class, 'approve'])->name('reschedule.approve');
         Route::post('/reschedule/{id}/reject', [RescheduleController::class, 'reject'])->name('reschedule.reject');
+
+    // Admin: approve / reject pengajuan tambahan ekstra (additional) pada booking
+        Route::get('/booking-additionals', [BookingAdditionalApprovalController::class, 'index'])->name('booking-additionals.index');
+        Route::post('/booking-additionals/{bookingAdditionalRequest}/approve', [BookingAdditionalApprovalController::class, 'approve'])->name('booking-additionals.approve');
+        Route::post('/booking-additionals/{bookingAdditionalRequest}/reject', [BookingAdditionalApprovalController::class, 'reject'])->name('booking-additionals.reject');
 });
 
 

@@ -9,9 +9,10 @@ use App\Models\User;
 use App\Models\Role;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
-use App\Models\Balance; 
+use App\Models\Balance;
 use App\Models\Gateway;
 use App\Models\Pembayaran;
+use App\Services\EditingQueueService;
 use App\Services\PembayaranService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -260,11 +261,13 @@ class TransaksiController extends Controller
         
         $processStatuses = $this->processStatuses;
         $paymentStatuses = ['belum dibayar', 'dp', 'sudah dibayar'];
+        $editingQueueService = app(EditingQueueService::class);
+        $editingQueueSchedule = $editingQueueService->buildSchedule();
 
         if ($user->isUser()) {
              $userPacketIds = (clone $query)->distinct()->pluck('packet_id');
              $packetsForFilter = Packet::with('product')->whereIn('id', $userPacketIds)->orderBy('name')->get()->groupBy('product.name');
-             return view('user.transaction.transaksi', compact('transactions', 'packetsForFilter', 'paymentStatuses', 'processStatuses', 'perPageOptions'));
+             return view('user.transaction.transaksi', compact('transactions', 'packetsForFilter', 'paymentStatuses', 'processStatuses', 'perPageOptions', 'editingQueueSchedule'));
         }
 
         $packetsForFilter = Packet::with('product')->whereHas('product')->orderBy('name')->get()->groupBy('product.name');
@@ -278,7 +281,8 @@ class TransaksiController extends Controller
             'packetsForFilter', 'paymentStatuses', 'processStatuses',
             'filterLabel',
             'todayRevenue', 'todayRevenueByJenis', 'todayRevenueByMetode',
-            'todayPaymentsList', 'todayLateInputs'
+            'todayPaymentsList', 'todayLateInputs',
+            'editingQueueSchedule'
         ));
     }
 
@@ -672,6 +676,11 @@ class TransaksiController extends Controller
                 $transaksi->save();
             }
 
+            $this->syncEditingQueueTimestamps($transaksi);
+            if ($transaksi->isDirty(['editing_queued_at', 'editing_completed_at'])) {
+                $transaksi->save();
+            }
+
             // LOGIKA PEMASUKAN DI UPDATE
             if ($validatedData['status'] === 'sudah dibayar') {
                 $this->recordIncome($transaksi);
@@ -714,6 +723,7 @@ class TransaksiController extends Controller
             if ($field === 'url_images' && !empty($value) && $transaksi->process_status === 'Pelanggan Belum Foto') {
                 $transaksi->process_status = 'Pelanggan Pilih Foto';
             }
+            $this->syncEditingQueueTimestamps($transaksi);
             $transaksi->save();
             return redirect()->back()->with('success', 'Link berhasil diperbarui.');
         }
@@ -756,6 +766,8 @@ class TransaksiController extends Controller
         } elseif ($field === 'payment_type') {
             // Handle direct change of payment type column without status change
             $transaksi->payment_type = $value;
+        } elseif ($field === 'process_status') {
+            $this->syncEditingQueueTimestamps($transaksi);
         }
         
         $transaksi->save();
@@ -824,9 +836,38 @@ class TransaksiController extends Controller
             $transaksi->process_status = 'Proses Edit';
         }
 
+        $this->syncEditingQueueTimestamps($transaksi);
         $transaksi->save();
 
         return redirect()->back()->with('success', 'Data pilihan foto pelanggan berhasil diperbarui.');
+    }
+
+    /**
+     * Keep editing_queued_at and editing_completed_at aligned with process_status & result URL.
+     */
+    private function syncEditingQueueTimestamps(Transaksi $transaksi): void
+    {
+        $hasResultUrl = !empty(trim((string) $transaksi->url_photos_result));
+        $isPostEditingStatus = in_array($transaksi->process_status, ['Proses Cetak', 'Selesai'], true);
+
+        if ($hasResultUrl || $isPostEditingStatus) {
+            $transaksi->editing_completed_at = $transaksi->editing_completed_at ?? now();
+            return;
+        }
+
+        $transaksi->editing_completed_at = null;
+
+        if ($transaksi->process_status === 'Proses Edit') {
+            $transaksi->editing_queued_at = $transaksi->editing_queued_at ?? now();
+            return;
+        }
+
+        if (!in_array($transaksi->edit_selection_status, [
+            Transaksi::EDIT_SELECTION_SUBMITTED,
+            Transaksi::EDIT_SELECTION_APPROVED,
+        ], true)) {
+            $transaksi->editing_queued_at = null;
+        }
     }
 
     public function destroy(string $id)
@@ -867,8 +908,10 @@ class TransaksiController extends Controller
             return back()->with('error', 'Only paid transactions can download invoices');
         }
         $transaksi->load('packet.product', 'packet.additionalDefaults.additional', 'packet.printOptions', 'additionals');
+        $editingEstimate = app(EditingQueueService::class)->getReceiptEstimation($transaksi);
         $data = [
             'transaksi' => $transaksi,
+            'editingEstimate' => $editingEstimate,
             'paymentStatusConfig' => ['belum dibayar' => 'Unpaid', 'dp' => 'Down Payment', 'sudah dibayar' => 'Paid'],
             'processStatusConfig' => ['Pelanggan Belum Foto' => 'Not Photographed', 'Pelanggan Pilih Foto' => 'Selecting Photos', 'Proses Edit' => 'Editing', 'Proses Cetak' => 'Printing', 'Selesai' => 'Completed'],
             'company' => ['name' => 'Yunas Studio', 'address' => 'Jalan Lingkar Selatan, Sukabumi', 'logo' => public_path('assets/images/yunas_dark.png')]
@@ -882,7 +925,11 @@ class TransaksiController extends Controller
     {
         $this->authorizeAdmin();
         $transaksi->load('packet.product', 'packet.additionalDefaults.additional', 'packet.printOptions', 'additionals');
-        return view('invoices.print-template', ['transaksi' => $transaksi]);
+        $editingEstimate = app(EditingQueueService::class)->getReceiptEstimation($transaksi);
+        return view('invoices.print-template', [
+            'transaksi' => $transaksi,
+            'editingEstimate' => $editingEstimate,
+        ]);
     }
 
     // Placeholder methods
