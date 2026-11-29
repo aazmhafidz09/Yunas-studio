@@ -80,7 +80,6 @@ class EditingCapacityController extends Controller
 
         $validated = $request->validate([
             'capacity' => 'required|integer|min:1|max:500',
-            'note' => 'nullable|string|max:255',
         ], [
             'capacity.required' => 'Kapasitas editing per hari wajib diisi.',
             'capacity.integer' => 'Kapasitas editing harus berupa angka bulat.',
@@ -93,7 +92,6 @@ class EditingCapacityController extends Controller
             [
                 'date' => null,
                 'capacity' => (int) $validated['capacity'],
-                'note' => $validated['note'] ?? null,
                 'updated_by' => auth()->id(),
             ]
         );
