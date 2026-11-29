@@ -27,8 +27,11 @@ class PembayaranService
      *  - 'dp'            : total DP aktif == dp_amount
      *  - 'sudah dibayar' : total aktif == total_price (sisa dicatat sebagai pelunasan/penuh hari ini)
      *  - status lain     : semua baris aktif di-void
+     *
+     * $paidAt = "Tanggal Bayar" yang diinput kasir/admin (null = sekarang). Hanya dipakai
+     * untuk baris BARU dan divalidasi oleh assertManualPaidAt().
      */
-    public function sync(Transaksi $transaksi, ?string $paymentType = null): void
+    public function sync(Transaksi $transaksi, ?string $paymentType = null, ?Carbon $paidAt = null): void
     {
         // Kunci baris transaksi agar dua request bersamaan tidak mencatat ganda.
         Transaksi::whereKey($transaksi->getKey())->lockForUpdate()->first();
@@ -39,12 +42,12 @@ class PembayaranService
 
         if ($status === 'dp') {
             $this->voidRows($transaksi, ['pelunasan', 'penuh'], 'status diubah ke dp');
-            $this->syncDp($transaksi, round((float) ($transaksi->dp_amount ?? 0), 2), $total, $metode);
+            $this->syncDp($transaksi, round((float) ($transaksi->dp_amount ?? 0), 2), $total, $metode, $paidAt);
             return;
         }
 
         if ($status === 'sudah dibayar') {
-            $this->syncLunas($transaksi, $total, $metode);
+            $this->syncLunas($transaksi, $total, $metode, $paidAt);
             return;
         }
 
@@ -55,10 +58,23 @@ class PembayaranService
      * Buat transaksi kasir dari booking online yang sudah DP / lunas di gateway.
      * Gateway sudah dikunci (lockForUpdate) oleh pemanggil.
      */
-    public function recordFromGateway(Transaksi $transaksi, Gateway $gateway, ?float $pelunasan, ?string $paymentType): void
-    {
+    public function recordFromGateway(
+        Transaksi $transaksi,
+        Gateway $gateway,
+        ?float $pelunasan,
+        ?string $paymentType,
+        ?Carbon $dpPaidAt = null,
+        ?Carbon $pelunasanPaidAt = null
+    ): void {
         $total = round((float) $transaksi->total_price, 2);
         $gatewayPaidAt = $gateway->online_paid_at ?? now();
+
+        // Tanggal bayar online: default dari gateway (tidak kena batas backdate karena data sistem).
+        // Kalau kasir mengubahnya (beda menit), berlaku validasi tanggal bayar manual.
+        if ($dpPaidAt && $dpPaidAt->format('Y-m-d H:i') !== Carbon::parse($gatewayPaidAt)->format('Y-m-d H:i')) {
+            $this->assertManualPaidAt($dpPaidAt);
+            $gatewayPaidAt = $dpPaidAt;
+        }
 
         if ($gateway->status === 'sudah dibayar') {
             $this->create($transaksi, 'penuh', $total, 'xendit', $gatewayPaidAt, Pembayaran::SOURCE_GATEWAY,
@@ -78,14 +94,15 @@ class PembayaranService
             if ($pelunasan === null || abs($pelunasan - $sisa) >= 0.005) {
                 throw new \DomainException('Nominal pelunasan harus sama dengan sisa tagihan Rp' . number_format($sisa, 0, ',', '.') . '.');
             }
-            $this->create($transaksi, 'pelunasan', $sisa, Pembayaran::metodeFromPaymentType($paymentType), now(),
+            $this->create($transaksi, 'pelunasan', $sisa, Pembayaran::metodeFromPaymentType($paymentType),
+                $this->manualPaidAt($transaksi, 'pelunasan', $pelunasanPaidAt),
                 Pembayaran::SOURCE_KASIR, 'pelunasan booking online di kasir');
         }
     }
 
     // ─────────────────────────────────────────────────────────────────
 
-    private function syncDp(Transaksi $transaksi, float $target, float $total, string $metode): void
+    private function syncDp(Transaksi $transaksi, float $target, float $total, string $metode, ?Carbon $paidAt = null): void
     {
         if ($target > $total) {
             throw new \DomainException('Nominal DP tidak boleh melebihi total harga.');
@@ -111,7 +128,8 @@ class PembayaranService
         }
 
         if ($rows->isEmpty() || $diff > 0) {
-            $this->create($transaksi, 'dp', $rows->isEmpty() ? $target : $diff, $metode, now(), Pembayaran::SOURCE_KASIR,
+            $this->create($transaksi, 'dp', $rows->isEmpty() ? $target : $diff, $metode,
+                $this->manualPaidAt($transaksi, 'dp', $paidAt), Pembayaran::SOURCE_KASIR,
                 $rows->isEmpty() ? null : 'tambahan DP');
             return;
         }
@@ -122,14 +140,15 @@ class PembayaranService
         );
     }
 
-    private function syncLunas(Transaksi $transaksi, float $total, string $metode): void
+    private function syncLunas(Transaksi $transaksi, float $total, string $metode, ?Carbon $paidAt = null): void
     {
         $rows = $this->activeRows($transaksi);
         $current = round($rows->sum(fn ($r) => (float) $r->amount), 2);
         $sisa = round($total - $current, 2);
 
         if ($sisa > 0) {
-            $this->create($transaksi, $current > 0 ? 'pelunasan' : 'penuh', $sisa, $metode, now(), Pembayaran::SOURCE_KASIR);
+            $jenis = $current > 0 ? 'pelunasan' : 'penuh';
+            $this->create($transaksi, $jenis, $sisa, $metode, $this->manualPaidAt($transaksi, $jenis, $paidAt), Pembayaran::SOURCE_KASIR);
             return;
         }
 
@@ -149,6 +168,53 @@ class PembayaranService
                 'Total transaksi (Rp' . number_format($total, 0, ',', '.') . ') lebih kecil dari pembayaran yang sudah tercatat (Rp'
                 . number_format($current, 0, ',', '.') . ').'
             );
+        }
+    }
+
+    /** Batas backdate tanggal bayar untuk non-admin (hari). */
+    public const MAX_BACKDATE_DAYS = 7;
+
+    /**
+     * Tanggal bayar untuk baris manual baru: default sekarang, lalu divalidasi.
+     * Pelunasan tidak boleh lebih awal dari DP aktif transaksi yang sama.
+     */
+    private function manualPaidAt(Transaksi $transaksi, string $jenis, ?Carbon $paidAt): Carbon
+    {
+        $paidAt = $paidAt ? $paidAt->copy() : now();
+
+        $notBefore = null;
+        if ($jenis === 'pelunasan') {
+            $latestDp = Pembayaran::where('transaksi_id', $transaksi->getKey())->aktif()->where('jenis', 'dp')->max('paid_at');
+            $notBefore = $latestDp ? Carbon::parse($latestDp) : null;
+        }
+
+        $this->assertManualPaidAt($paidAt, $notBefore);
+
+        return $paidAt;
+    }
+
+    /**
+     * Aturan "Tanggal Bayar" (server side):
+     *  - tidak boleh di masa depan (toleransi 1 menit untuk selisih jam perangkat)
+     *  - backdate > 7 hari hanya admin
+     *  - tidak boleh sebelum $notBefore (tanggal DP), dibandingkan per menit karena input datetime-local tanpa detik
+     */
+    public function assertManualPaidAt(Carbon $paidAt, ?Carbon $notBefore = null): void
+    {
+        $now = now();
+
+        if ($paidAt->gt($now->copy()->addMinute())) {
+            throw new \DomainException('Tanggal bayar tidak boleh di masa depan.');
+        }
+
+        if ($paidAt->lt($now->copy()->subDays(self::MAX_BACKDATE_DAYS)) && !(auth()->user()?->isAdmin())) {
+            throw new \DomainException('Tanggal bayar lebih dari ' . self::MAX_BACKDATE_DAYS
+                . ' hari yang lalu hanya bisa diinput oleh admin. Hubungi admin untuk mencatat pembayaran ini.');
+        }
+
+        if ($notBefore && $paidAt->copy()->startOfMinute()->lt($notBefore->copy()->startOfMinute())) {
+            throw new \DomainException('Tanggal pelunasan tidak boleh lebih awal dari tanggal DP ('
+                . $notBefore->format('d M Y H:i') . ').');
         }
     }
 

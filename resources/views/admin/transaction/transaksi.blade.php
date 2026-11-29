@@ -910,6 +910,22 @@
         document.getElementById('filterForm').submit();
     }
 
+// "Sekarang" dalam zona Asia/Jakarta untuk input datetime-local (YYYY-MM-DDTHH:MM),
+// tidak bergantung pada timezone perangkat kasir.
+window.yunasNowLocal = function () {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+};
+window.yunasResetPaidAt = function (input) {
+    if (!input) return;
+    const now = window.yunasNowLocal();
+    input.value = now;
+    input.max = now;
+};
+
 document.addEventListener('DOMContentLoaded', function () {
     // 1. REPLACED dpAmountModal with paymentActionModal
     const paymentModal = new bootstrap.Modal(document.getElementById('paymentActionModal'));
@@ -989,13 +1005,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } else if (selectedStatus === 'sudah dibayar') {
                 // Case: Lunas
                 
-                // UPGRADE: CHECK IF WE SHOULD SKIP MODAL
-                // If coming from DP AND we already have a valid payment type
-                if (currentStatus === 'dp' && currentPaymentType && currentPaymentType !== 'none') {
-                    form.submit();
-                    return; // Stop execution to prevent modal show
-                }
-
+                // Modal selalu ditampilkan (juga dari DP -> Lunas) karena kasir perlu mengisi Tanggal Bayar.
                 // If not skipped, prepare modal
                 paymentForm.action = form.action;
                 paymentStatusInput.value = 'sudah dibayar';
@@ -1014,6 +1024,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 form.submit();
             }
         });
+    });
+
+    // Tanggal Bayar default = sekarang setiap modal dibuka
+    document.getElementById('paymentActionModal').addEventListener('show.bs.modal', function () {
+        window.yunasResetPaidAt(document.getElementById('paid_at_modal'));
+    });
+    // Kalau modal ditutup tanpa simpan, kembalikan dropdown ke status semula
+    document.getElementById('paymentActionModal').addEventListener('hidden.bs.modal', function () {
+        document.querySelectorAll('.payment-status-select').forEach(sel => { sel.value = sel.dataset.currentStatus; });
     });
 
     // Auto-focus logic for modal
@@ -1176,6 +1195,12 @@ document.addEventListener('DOMContentLoaded', function () {
                             @endforeach
                         </select>
                     </div>
+
+                    <div class="mb-0">
+                        <label for="paid_at_modal" class="form-label">Tanggal Bayar</label>
+                        <input type="datetime-local" class="form-control js-paid-at" id="paid_at_modal" name="paid_at" required>
+                        <small class="text-muted">Default sekarang. Tidak boleh di masa depan; lebih dari 7 hari lalu hanya admin.</small>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
@@ -1277,6 +1302,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     <div class="card border mb-3">
                         <div class="card-body py-2" id="lb-selected"></div>
                     </div>
+                    <div class="mb-3">
+                        <label for="lb-dp-paid-at" class="form-label" id="lb-dp-paid-at-label">Tanggal DP Online</label>
+                        <input type="datetime-local" id="lb-dp-paid-at" class="form-control">
+                        <small class="text-muted" id="lb-dp-paid-at-hint"></small>
+                    </div>
                     <div id="lb-pelunasan-fields">
                         <div class="mb-3">
                             <label for="lb-pelunasan" class="form-label">Nominal Pelunasan (Rp)</label>
@@ -1289,6 +1319,11 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <option value="Cash">Cash</option>
                                 <option value="Transfer/Qris">Transfer/Qris</option>
                             </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="lb-paid-at" class="form-label">Tanggal Bayar Pelunasan</label>
+                            <input type="datetime-local" id="lb-paid-at" class="form-control">
+                            <small class="text-muted">Default sekarang. Tidak boleh sebelum tanggal DP; lebih dari 7 hari lalu hanya admin.</small>
                         </div>
                     </div>
                     <div id="lb-full-info" class="alert alert-info d-none mb-0">Booking ini sudah lunas penuh via pembayaran online. Transaksi kasir akan dibuat tanpa pelunasan tambahan.</div>
@@ -1368,6 +1403,13 @@ document.addEventListener('DOMContentLoaded', function () {
         $('lb-pelunasan-fields').classList.toggle('d-none', !needsPayment);
         $('lb-full-info').classList.toggle('d-none', needsPayment);
         $('lb-pelunasan').value = needsPayment ? r.remaining : '';
+
+        $('lb-dp-paid-at-label').textContent = needsPayment ? 'Tanggal DP Online' : 'Tanggal Bayar Online';
+        $('lb-dp-paid-at').value = r.paid_at_value || '';
+        $('lb-dp-paid-at').max = window.yunasNowLocal();
+        $('lb-dp-paid-at-hint').textContent = 'Default dari booking online (' + (r.paid_at_source || '-') + '). Ubah hanya jika memang berbeda.';
+        window.yunasResetPaidAt($('lb-paid-at'));
+        $('lb-paid-at').min = r.paid_at_value || '';
     }
 
     $('lb-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
@@ -1390,9 +1432,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const body = new FormData();
         body.append('gateway_id', selected.id);
+        if ($('lb-dp-paid-at').value) body.append('dp_paid_at', $('lb-dp-paid-at').value);
         if (needsPayment) {
             body.append('pelunasan', $('lb-pelunasan').value);
             body.append('payment_type', $('lb-payment-type').value);
+            body.append('paid_at', $('lb-paid-at').value);
         }
 
         fetch(linkUrl, { method: 'POST', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' }, body })

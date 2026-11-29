@@ -121,6 +121,15 @@
                                         </div>
                                     </div>
                                 </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label for="paid_at" class="form-label">Tanggal Bayar</label>
+                                        <input type="datetime-local" class="form-control form-control-sm @error('paid_at') is-invalid @enderror" id="paid_at" name="paid_at"
+                                               value="{{ old('paid_at', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->format('Y-m-d\TH:i') }}">
+                                        <small class="text-muted">Dipakai bila ada pembayaran baru yang tercatat dari perubahan ini. Lebih dari 7 hari lalu hanya admin.</small>
+                                        @error('paid_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                    </div>
+                                </div>
                             </div>
 
                         </div>

@@ -281,6 +281,7 @@ class TransaksiController extends Controller
             'url_photos_result' => ['nullable', 'string', 'url'],
             'select_edit_photo' => ['nullable', 'string'],
             'select_print_photo'=> ['nullable', 'string'],
+            'paid_at'        => ['nullable', 'date'],
         ]);
 
         DB::beginTransaction();
@@ -347,10 +348,13 @@ class TransaksiController extends Controller
                 $this->deleteIncome($transaksi);
             }
 
-            app(PembayaranService::class)->sync($transaksi);
+            app(PembayaranService::class)->sync($transaksi, null, $this->paidAtInput($request));
 
             DB::commit();
             return redirect()->route('transaksi.index')->with('success', 'Transaction created successfully.');
+        } catch (\DomainException $e) {
+            DB::rollBack();
+            return redirect()->back()->withInput()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->with('error', 'Failed to create transaction: ' . $e->getMessage());
@@ -394,6 +398,8 @@ class TransaksiController extends Controller
                 'total_price'   => $total,
                 'paid_amount'   => $paid,
                 'paid_at'       => optional($g->online_paid_at)->format('d M Y H:i'),
+                'paid_at_value' => optional($g->online_paid_at)->format('Y-m-d\TH:i'),
+                'paid_at_source'=> $g->paid_at ? 'Xendit' : 'perkiraan (updated_at)',
                 'remaining'     => max(0, round($total - $paid, 2)),
                 'session_date'  => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
                 'session_time'  => $g->session_time ? substr($g->session_time, 0, 5) : null,
@@ -414,10 +420,14 @@ class TransaksiController extends Controller
             'gateway_id'   => ['required', 'integer'],
             'pelunasan'    => ['nullable', 'numeric', 'min:0'],
             'payment_type' => ['nullable', 'string', 'in:Cash,Transfer/Qris'],
+            'dp_paid_at'   => ['nullable', 'date'],
+            'paid_at'      => ['nullable', 'date'],
         ]);
+        $dpPaidAt = $this->paidAtInput($request, 'dp_paid_at');
+        $pelunasanPaidAt = $this->paidAtInput($request, 'paid_at');
 
         try {
-            $transaksi = DB::transaction(function () use ($validated) {
+            $transaksi = DB::transaction(function () use ($validated, $dpPaidAt, $pelunasanPaidAt) {
                 $gateway = Gateway::whereKey($validated['gateway_id'])->lockForUpdate()->first();
                 if (!$gateway) {
                     throw new \DomainException('Booking online tidak ditemukan.');
@@ -481,7 +491,9 @@ class TransaksiController extends Controller
                     $transaksi,
                     $gateway,
                     isset($validated['pelunasan']) ? (float) $validated['pelunasan'] : null,
-                    $validated['payment_type'] ?? null
+                    $validated['payment_type'] ?? null,
+                    $dpPaidAt,
+                    $pelunasanPaidAt
                 );
 
                 return $transaksi;
@@ -534,6 +546,7 @@ class TransaksiController extends Controller
             'url_photos_result' => ['nullable', 'string', 'url'],
             'select_edit_photo' => ['nullable', 'string'],
             'select_print_photo'=> ['nullable', 'string'],
+            'paid_at'        => ['nullable', 'date'],
         ]);
 
         DB::beginTransaction();
@@ -633,10 +646,13 @@ class TransaksiController extends Controller
             }
             $transaksi->additionals()->sync($syncData);
 
-            app(PembayaranService::class)->sync($transaksi);
+            app(PembayaranService::class)->sync($transaksi, null, $this->paidAtInput($request));
 
             DB::commit();
             return redirect()->route('transaksi.index')->with('success', 'Transaction updated successfully.');
+        } catch (\DomainException $e) {
+            DB::rollBack();
+            return redirect()->back()->withInput()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->with('error', 'Failed to update transaction: ' . $e->getMessage());
@@ -660,6 +676,8 @@ class TransaksiController extends Controller
             $transaksi->save();
             return redirect()->back()->with('success', 'Link berhasil diperbarui.');
         }
+
+        $request->validate(['paid_at' => ['nullable', 'date']]);
 
         // Handle update status biasa
         DB::beginTransaction();
@@ -695,7 +713,7 @@ class TransaksiController extends Controller
         $transaksi->save();
 
         if ($field === 'status') {
-            app(PembayaranService::class)->sync($transaksi);
+            app(PembayaranService::class)->sync($transaksi, null, $this->paidAtInput($request));
         }
 
             DB::commit();
@@ -826,6 +844,13 @@ class TransaksiController extends Controller
     public function viewResultPhotos(Transaksi $transaksi) { $this->authorizeAccess($transaksi); return view('user.transaction.result-photo', compact('transaksi')); }
     public function viewSelectForPrint(Transaksi $transaksi) { $this->authorizeAccess($transaksi); return view('user.transaction.manage-print-photo', compact('transaksi')); }
     public function handleSelectForPrint(Request $request, Transaksi $transaksi) { $this->authorizeAccess($transaksi); return redirect()->back()->with('success', 'Saved.'); }
+
+    /** Input "Tanggal Bayar" (datetime-local, zona Asia/Jakarta). Kosong = null (service pakai now()). */
+    private function paidAtInput(Request $request, string $key = 'paid_at'): ?Carbon
+    {
+        $value = $request->input($key);
+        return filled($value) ? Carbon::parse($value, config('app.timezone')) : null;
+    }
 
     // --- Helper untuk Pemasukan & Update Balance ---
 
