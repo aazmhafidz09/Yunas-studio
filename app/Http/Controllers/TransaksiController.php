@@ -10,6 +10,9 @@ use App\Models\Role;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Balance; 
+use App\Models\Gateway;
+use App\Models\Pembayaran;
+use App\Services\PembayaranService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -201,17 +204,16 @@ class TransaksiController extends Controller
         $totalOverallProfit = Transaksi::sum('total_price');
 
 
-// <<< BARU: Statistik KHUSUS HARI INI (tidak terpengaruh filter/search/role)
-        $todayBase = Transaksi::query()->whereDate('created_at', Carbon::today());
+// Pendapatan Hari Ini: uang yang benar-benar masuk hari ini (pembayaran.paid_at),
+        // tidak terpengaruh filter/search/role dan tidak bergantung pada transaksi.created_at.
+        $todayPayments = Pembayaran::aktif()
+            ->whereBetween('paid_at', [Carbon::today(), Carbon::today()->endOfDay()]);
 
-        $todaySudahDibayar = (clone $todayBase)->where('status', 'sudah dibayar')->sum('total_price');
-        $countTodaySudahDibayar = (clone $todayBase)->where('status', 'sudah dibayar')->count();
-
-        $todayDp = (clone $todayBase)->where('status', 'dp')->sum('dp_amount');
-        $countTodayDp = (clone $todayBase)->where('status', 'dp')->count();
-
-        $todayNetMinusDp = $todaySudahDibayar - $todayDp;
-        // >>> END 
+        $todayRevenue = (float) (clone $todayPayments)->sum('amount');
+        $todayRevenueByJenis = (clone $todayPayments)->groupBy('jenis')
+            ->selectRaw('jenis, SUM(amount) total, COUNT(*) n')->get()->keyBy('jenis');
+        $todayRevenueByMetode = (clone $todayPayments)->groupBy('metode')
+            ->selectRaw('metode, SUM(amount) total, COUNT(*) n')->orderByDesc('total')->get();
         
         // 5. Get List Data
         $sortBy = $request->input('sort_by', 'created_at');
@@ -246,9 +248,8 @@ class TransaksiController extends Controller
             'totalSudahDibayar', 'countSudahDibayar',
             'totalProfit', 'totalOverallProfit', 
             'packetsForFilter', 'paymentStatuses', 'processStatuses',
-            'filterLabel','todaySudahDibayar', 'countTodaySudahDibayar',
-            'todayDp', 'countTodayDp',
-            'todayNetMinusDp'
+            'filterLabel',
+            'todayRevenue', 'todayRevenueByJenis', 'todayRevenueByMetode'
         ));
     }
 
@@ -346,12 +347,155 @@ class TransaksiController extends Controller
                 $this->deleteIncome($transaksi);
             }
 
+            app(PembayaranService::class)->sync($transaksi);
+
             DB::commit();
             return redirect()->route('transaksi.index')->with('success', 'Transaction created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->with('error', 'Failed to create transaction: ' . $e->getMessage());
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // LUNASI BOOKING ONLINE — cari booking di transaksi_gateway (AJAX)
+    // Hanya booking DP / lunas yang BELUM tertaut ke transaksi kasir.
+    // ═══════════════════════════════════════════════════════════════════
+    public function searchGateway(Request $request)
+    {
+        $this->authorizeAdmin();
+        $q = trim((string) $request->input('q', ''));
+        if (mb_strlen($q) < 2) {
+            return response()->json(['data' => []]);
+        }
+
+        $rows = Gateway::with('packet.product')
+            ->whereIn('status', ['dp', 'sudah dibayar'])
+            ->whereNotIn('transaction_id', Transaksi::whereNotNull('gateway_id')->select('gateway_id'))
+            ->where(function ($w) use ($q) {
+                $w->where('customer_name', 'like', "%{$q}%")
+                  ->orWhere('phone_number', 'like', "%{$q}%")
+                  ->orWhere('order_id', 'like', "%{$q}%");
+            })
+            ->orderByDesc('transaction_id')
+            ->limit(20)
+            ->get();
+
+        return response()->json(['data' => $rows->map(function (Gateway $g) {
+            $total = (float) $g->total_price;
+            $paid = $g->status === 'sudah dibayar' ? $total : (float) $g->dp_amount;
+            return [
+                'id'            => $g->transaction_id,
+                'order_id'      => $g->order_id,
+                'customer_name' => $g->customer_name,
+                'phone_number'  => $g->phone_number,
+                'status'        => $g->status,
+                'packet'        => trim(($g->packet->product->name ?? '') . ' — ' . ($g->packet->name ?? '-'), ' —'),
+                'total_price'   => $total,
+                'paid_amount'   => $paid,
+                'paid_at'       => optional($g->updated_at)->format('d M Y H:i'),
+                'remaining'     => max(0, round($total - $paid, 2)),
+                'session_date'  => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
+                'session_time'  => $g->session_time ? substr($g->session_time, 0, 5) : null,
+            ];
+        })]);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // LUNASI BOOKING ONLINE — buat transaksi kasir dari booking gateway
+    // + catat pembayaran DP (xendit) & pelunasan (kasir).
+    // Baris transaksi_gateway TIDAK diubah sama sekali.
+    // ═══════════════════════════════════════════════════════════════════
+    public function linkGateway(Request $request)
+    {
+        $this->authorizeAdmin();
+
+        $validated = $request->validate([
+            'gateway_id'   => ['required', 'integer'],
+            'pelunasan'    => ['nullable', 'numeric', 'min:0'],
+            'payment_type' => ['nullable', 'string', 'in:Cash,Transfer/Qris'],
+        ]);
+
+        try {
+            $transaksi = DB::transaction(function () use ($validated) {
+                $gateway = Gateway::whereKey($validated['gateway_id'])->lockForUpdate()->first();
+                if (!$gateway) {
+                    throw new \DomainException('Booking online tidak ditemukan.');
+                }
+                if (!in_array($gateway->status, ['dp', 'sudah dibayar'], true)) {
+                    throw new \DomainException('Booking ini belum DP/lunas di pembayaran online.');
+                }
+                if (Transaksi::where('gateway_id', $gateway->transaction_id)->lockForUpdate()->exists()) {
+                    throw new \DomainException('Booking ini sudah ditautkan ke transaksi lain.');
+                }
+                if (empty($gateway->phone_number) || !Packet::whereKey($gateway->packet_id)->exists()) {
+                    throw new \DomainException('Data booking tidak lengkap (nomor WA / paket). Lengkapi dulu di menu Transaksi Online.');
+                }
+                $isDp = $gateway->status === 'dp';
+                if ($isDp && empty($validated['payment_type'])) {
+                    throw new \DomainException('Pilih metode pembayaran pelunasan.');
+                }
+
+                $user = User::firstOrCreate(
+                    ['username' => $gateway->phone_number],
+                    [
+                        'name' => $gateway->customer_name,
+                        'password' => Hash::make($gateway->phone_number),
+                        'role_id' => Role::where('name', 'User')->first()->id ?? 3,
+                    ]
+                );
+
+                $orderIdFree = $gateway->order_id && !Transaksi::where('order_id', $gateway->order_id)->exists();
+
+                $transaksi = Transaksi::create([
+                    'user_id'        => $user->id,
+                    'customer_name'  => mb_substr($gateway->customer_name, 0, 50),
+                    'phone_number'   => $gateway->phone_number,
+                    'status'         => 'sudah dibayar',
+                    'process_status' => 'Pelanggan Belum Foto',
+                    'packet_id'      => $gateway->packet_id,
+                    'receipt_code'   => 'TEMP-' . uniqid(),
+                    'total_price'    => max(0, (float) $gateway->total_price),
+                    // Sama seperti update(): DP tetap disimpan saat status menjadi lunas.
+                    'dp_amount'      => $isDp ? $gateway->dp_amount : null,
+                    'payment_type'   => $isDp ? $validated['payment_type'] : ($gateway->payment_type ?: 'none'),
+                    'discount'       => (float) $gateway->discount,
+                    'note'           => trim(($gateway->note ?? '') . "\n[Dari booking online {$gateway->order_id}]"),
+                    'order_id'       => $orderIdFree ? $gateway->order_id : null,
+                    'gateway_id'     => $gateway->transaction_id,
+                    'session_date'   => $gateway->session_date,
+                    'session_time'   => $gateway->session_time ? substr($gateway->session_time, 0, 5) : null,
+                ]);
+
+                $transaksi->receipt_code = "INV/" . Carbon::now()->format('Ymd') . "/" . $transaksi->transaction_id;
+                $transaksi->save();
+
+                // Pembukuan lama tetap sama dengan transaksi lunas biasa (expenses + balance).
+                $this->recordIncome($transaksi);
+
+                app(PembayaranService::class)->recordFromGateway(
+                    $transaksi,
+                    $gateway,
+                    isset($validated['pelunasan']) ? (float) $validated['pelunasan'] : null,
+                    $validated['payment_type'] ?? null
+                );
+
+                return $transaksi;
+            });
+        } catch (\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        } catch (\Illuminate\Database\QueryException $e) {
+            Log::error('linkGateway gagal: ' . $e->getMessage());
+            $msg = str_contains($e->getMessage(), 'transaksi_gateway_id_unique')
+                ? 'Booking ini sudah ditautkan ke transaksi lain.'
+                : 'Gagal menyimpan transaksi. Silakan coba lagi.';
+            return response()->json(['message' => $msg], 422);
+        }
+
+        return response()->json([
+            'message' => "Booking online berhasil dilunasi. Transaksi {$transaksi->receipt_code} dibuat.",
+            'receipt_code' => $transaksi->receipt_code,
+        ]);
     }
 
     public function edit(string $id)
@@ -485,6 +629,8 @@ class TransaksiController extends Controller
             }
             $transaksi->additionals()->sync($syncData);
 
+            app(PembayaranService::class)->sync($transaksi);
+
             DB::commit();
             return redirect()->route('transaksi.index')->with('success', 'Transaction updated successfully.');
         } catch (\Exception $e) {
@@ -512,6 +658,8 @@ class TransaksiController extends Controller
         }
 
         // Handle update status biasa
+        DB::beginTransaction();
+        try {
         $transaksi->{$field} = $value;
         
         if ($field === 'status') {
@@ -541,6 +689,19 @@ class TransaksiController extends Controller
         }
         
         $transaksi->save();
+
+        if ($field === 'status') {
+            app(PembayaranService::class)->sync($transaksi);
+        }
+
+            DB::commit();
+        } catch (\DomainException $e) {
+            DB::rollBack();
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
         
         if ($request->has('redirect_to') && $request->redirect_to == 'index') {
             return redirect()->route('transaksi.index')->with('success', 'Transaction status updated to ' . $value);
@@ -602,6 +763,12 @@ class TransaksiController extends Controller
     {
         $this->authorizeAdmin();
         $transaksi = Transaksi::findOrFail($id);
+
+        // Tabel pembayaran ber-FK RESTRICT ke transaksi: riwayat uang masuk tidak boleh hilang.
+        if (Pembayaran::where('transaksi_id', $transaksi->transaction_id)->exists()) {
+            return back()->with('error', 'Transaksi ini sudah memiliki riwayat pembayaran sehingga tidak bisa dihapus. '
+                . 'Ubah status pembayaran ke "belum dibayar" bila transaksi batal (pembayaran akan ditandai void).');
+        }
         
         // Hapus juga data pemasukan terkait sebelum menghapus transaksi (Balance akan otomatis berkurang)
         $this->deleteIncome($transaksi);

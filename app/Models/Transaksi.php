@@ -30,6 +30,7 @@ class Transaksi extends Model
         'select_edit_photo',
         'select_print_photo',
         'order_id',
+        'gateway_id',
         'session_date',
         'session_time',
     ];
@@ -67,6 +68,16 @@ class Transaksi extends Model
     public function packet()
     {
         return $this->belongsTo(Packet::class);
+    }
+
+    public function pembayaran()
+    {
+        return $this->hasMany(Pembayaran::class, 'transaksi_id', 'transaction_id');
+    }
+
+    public function gateway()
+    {
+        return $this->belongsTo(Gateway::class, 'gateway_id', 'transaction_id');
     }
 
     public function additionals()

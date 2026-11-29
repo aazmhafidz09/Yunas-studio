@@ -109,6 +109,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Transaksi
     Route::get('/transaksi-export', [TransaksiExportController::class, 'export'])->name('transaksi.export');
+    Route::get('/transaksi/booking-online/search', [TransaksiController::class, 'searchGateway'])->name('transaksi.gateway.search');
+    Route::post('/transaksi/booking-online/lunasi', [TransaksiController::class, 'linkGateway'])->name('transaksi.gateway.link');
     Route::resource('transaksi', TransaksiController::class);
     Route::put('/transaksi/{id}/update-status', [TransaksiController::class, 'updateStatus'])->name('transaksi.update-status');
     Route::put('/gateway/{id}/update-status', [dataGatewayController::class, 'updateStatus'])->name('gateway.update-status');

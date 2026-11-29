@@ -246,18 +246,26 @@
         <div class="card-body">
             <div class="d-flex">
                 <div class="flex-grow-1">
-                    <p class="text-muted fw-medium mb-1">Pendapatan Bersih − DP</p>
-                    <span class="badge bg-primary-subtle text-primary mb-2">Hari Ini</span>
+                    <p class="text-muted fw-medium mb-1">Pendapatan Hari Ini</p>
+                    <span class="badge bg-primary-subtle text-primary mb-2">Uang masuk {{ now()->format('d M') }}</span>
                     <h4 class="mb-0 text-primary">
-                        <span class="amount-container" data-amount="Rp {{ number_format($todayNetMinusDp, 0, ',', '.') }}">
-                            <span class="amount-value amount-hidden">Rp {{ number_format($todayNetMinusDp, 0, ',', '.') }}</span>
+                        <span class="amount-container" data-amount="Rp {{ number_format($todayRevenue, 0, ',', '.') }}">
+                            <span class="amount-value amount-hidden">Rp {{ number_format($todayRevenue, 0, ',', '.') }}</span>
                             <i class="bx bx-hide toggle-amount-visibility" title="Tampilkan/Sembunyikan Nominal"></i>
                         </span>
                     </h4>
                     <p class="text-muted mb-0 font-size-12 mt-1">
-                        Lunas Rp {{ number_format($todaySudahDibayar, 0, ',', '.') }} ({{ $countTodaySudahDibayar }})
-                        − DP Rp {{ number_format($todayDp, 0, ',', '.') }} ({{ $countTodayDp }})
+                        @foreach (['dp' => 'DP', 'pelunasan' => 'Pelunasan', 'penuh' => 'Penuh'] as $jenisKey => $jenisLabel)
+                            {{ $jenisLabel }} Rp {{ number_format($todayRevenueByJenis[$jenisKey]->total ?? 0, 0, ',', '.') }} ({{ $todayRevenueByJenis[$jenisKey]->n ?? 0 }}){{ !$loop->last ? ' ·' : '' }}
+                        @endforeach
                     </p>
+                    @if ($todayRevenueByMetode->isNotEmpty())
+                        <p class="text-muted mb-0 font-size-12">
+                            @foreach ($todayRevenueByMetode as $m)
+                                {{ ucwords($m->metode) }} Rp {{ number_format($m->total, 0, ',', '.') }}{{ !$loop->last ? ' ·' : '' }}
+                            @endforeach
+                        </p>
+                    @endif
                 </div>
                 <div class="flex-shrink-0 align-self-center">
                     <i class="bx bx-calculator font-size-24 text-primary"></i>
@@ -385,6 +393,7 @@
                         <div class="col-md-12">
                             <div class="d-flex flex-wrap gap-2 mb-3">
                                 <a href="{{ route('transaksi.create') }}" class="btn btn-success waves-effect waves-light"><i class="mdi mdi-plus me-2"></i> Tambah Transaksi Baru</a>
+                                <button type="button" class="btn btn-primary waves-effect waves-light" data-bs-toggle="modal" data-bs-target="#lunasiBookingModal"><i class="bx bx-link me-1"></i> Lunasi Booking Online</button>
                                 
                                 {{-- BUTTON: HIDE/SHOW COMPLETED (Server Side Trigger) --}}
                                 <button type="button" id="hide-completed-server-btn" class="btn {{ request('hide_completed') == '1' ? 'btn-info' : 'btn-secondary' }} waves-effect waves-light">
@@ -1244,4 +1253,164 @@ document.addEventListener('DOMContentLoaded', function () {
         </div>
     </div>
 </div>
+{{-- LUNASI BOOKING ONLINE: tautkan booking transaksi_gateway (DP/lunas via Xendit) ke transaksi kasir --}}
+<div class="modal fade" id="lunasiBookingModal" tabindex="-1" aria-labelledby="lunasiBookingModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="lunasiBookingModalLabel"><i class="bx bx-link me-1"></i> Lunasi Booking Online</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="lb-search-step">
+                    <label for="lb-search" class="form-label">Cari booking (nama, nomor WA, atau Order ID)</label>
+                    <div class="input-group mb-2">
+                        <input type="text" id="lb-search" class="form-control" placeholder="contoh: Budi / 0812... / INV-20261127-5" autocomplete="off">
+                        <span class="input-group-text"><i class="bx bx-search-alt-2"></i></span>
+                    </div>
+                    <small class="text-muted d-block mb-3">Hanya booking berstatus DP / Lunas yang belum ditautkan ke transaksi kasir.</small>
+                    <div id="lb-results"></div>
+                </div>
+
+                <div id="lb-pay-step" class="d-none">
+                    <button type="button" class="btn btn-link px-0 mb-2" id="lb-back"><i class="bx bx-arrow-back me-1"></i> Kembali ke pencarian</button>
+                    <div class="card border mb-3">
+                        <div class="card-body py-2" id="lb-selected"></div>
+                    </div>
+                    <div id="lb-pelunasan-fields">
+                        <div class="mb-3">
+                            <label for="lb-pelunasan" class="form-label">Nominal Pelunasan (Rp)</label>
+                            <input type="number" id="lb-pelunasan" class="form-control" min="0" readonly>
+                            <small class="text-muted">Harus sama dengan sisa tagihan.</small>
+                        </div>
+                        <div class="mb-3">
+                            <label for="lb-payment-type" class="form-label">Metode Pembayaran Pelunasan</label>
+                            <select id="lb-payment-type" class="form-select">
+                                <option value="Cash">Cash</option>
+                                <option value="Transfer/Qris">Transfer/Qris</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="lb-full-info" class="alert alert-info d-none mb-0">Booking ini sudah lunas penuh via pembayaran online. Transaksi kasir akan dibuat tanpa pelunasan tambahan.</div>
+                    <div id="lb-error" class="alert alert-danger d-none mt-3 mb-0"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary d-none" id="lb-submit"><i class="bx bx-check me-1"></i> Simpan &amp; Buat Transaksi</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const searchUrl = @json(route('transaksi.gateway.search'));
+    const linkUrl = @json(route('transaksi.gateway.link'));
+    const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    const $ = (id) => document.getElementById(id);
+    const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let timer = null, results = [], selected = null, busy = false;
+
+    function reset() {
+        selected = null;
+        $('lb-search-step').classList.remove('d-none');
+        $('lb-pay-step').classList.add('d-none');
+        $('lb-submit').classList.add('d-none');
+        $('lb-error').classList.add('d-none');
+    }
+
+    function render() {
+        const box = $('lb-results');
+        if (!results.length) {
+            box.innerHTML = $('lb-search').value.trim().length >= 2
+                ? '<p class="text-muted text-center my-3">Tidak ada booking yang cocok.</p>' : '';
+            return;
+        }
+        box.innerHTML = '<div class="list-group">' + results.map((r, i) => `
+            <button type="button" class="list-group-item list-group-item-action" data-idx="${i}">
+                <div class="d-flex justify-content-between flex-wrap gap-1">
+                    <strong>${esc(r.customer_name)}</strong>
+                    <span class="badge ${r.status === 'dp' ? 'bg-info' : 'bg-success'}">${r.status === 'dp' ? 'DP' : 'Lunas'}</span>
+                </div>
+                <div class="font-size-12 text-muted">${esc(r.phone_number)} · ${esc(r.order_id)} · ${esc(r.packet)}</div>
+                <div class="font-size-12">
+                    Total <strong>${rp(r.total_price)}</strong> ·
+                    ${r.status === 'dp' ? 'DP' : 'Dibayar'} ${rp(r.paid_amount)} (${esc(r.paid_at)}) ·
+                    Sisa <strong class="text-danger">${rp(r.remaining)}</strong>
+                </div>
+                <div class="font-size-12 text-muted">Sesi: ${esc(r.session_date || '-')} ${esc(r.session_time || '')}</div>
+            </button>`).join('') + '</div>';
+    }
+
+    function search() {
+        const q = $('lb-search').value.trim();
+        if (q.length < 2) { results = []; render(); return; }
+        $('lb-results').innerHTML = '<p class="text-muted text-center my-3"><i class="bx bx-loader bx-spin"></i> Mencari...</p>';
+        fetch(searchUrl + '?q=' + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } })
+            .then((r) => r.json())
+            .then((j) => { results = j.data || []; render(); })
+            .catch(() => { $('lb-results').innerHTML = '<p class="text-danger text-center my-3">Gagal memuat data.</p>'; });
+    }
+
+    function choose(r) {
+        selected = r;
+        $('lb-search-step').classList.add('d-none');
+        $('lb-pay-step').classList.remove('d-none');
+        $('lb-submit').classList.remove('d-none');
+        $('lb-error').classList.add('d-none');
+        $('lb-selected').innerHTML = `
+            <div class="fw-bold">${esc(r.customer_name)} <span class="text-muted fw-normal">· ${esc(r.phone_number)}</span></div>
+            <div class="font-size-12 text-muted">${esc(r.order_id)} · ${esc(r.packet)} · Sesi ${esc(r.session_date || '-')} ${esc(r.session_time || '')}</div>
+            <div class="mt-1">Total ${rp(r.total_price)} · ${r.status === 'dp' ? 'DP' : 'Dibayar'} ${rp(r.paid_amount)} <small class="text-muted">(${esc(r.paid_at)})</small> · Sisa <strong>${rp(r.remaining)}</strong></div>`;
+        const needsPayment = r.remaining > 0;
+        $('lb-pelunasan-fields').classList.toggle('d-none', !needsPayment);
+        $('lb-full-info').classList.toggle('d-none', needsPayment);
+        $('lb-pelunasan').value = needsPayment ? r.remaining : '';
+    }
+
+    $('lb-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
+    $('lb-results').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-idx]');
+        if (btn) choose(results[Number(btn.dataset.idx)]);
+    });
+    $('lb-back').addEventListener('click', reset);
+    $('lunasiBookingModal').addEventListener('hidden.bs.modal', reset);
+    $('lunasiBookingModal').addEventListener('shown.bs.modal', () => $('lb-search').focus());
+
+    $('lb-submit').addEventListener('click', () => {
+        if (!selected || busy) return;
+        const needsPayment = selected.remaining > 0;
+        if (needsPayment && !confirm('Terima pelunasan ' + rp(selected.remaining) + ' (' + $('lb-payment-type').value + ') untuk ' + selected.customer_name + '?')) return;
+
+        busy = true;
+        $('lb-submit').disabled = true;
+        $('lb-error').classList.add('d-none');
+
+        const body = new FormData();
+        body.append('gateway_id', selected.id);
+        if (needsPayment) {
+            body.append('pelunasan', $('lb-pelunasan').value);
+            body.append('payment_type', $('lb-payment-type').value);
+        }
+
+        fetch(linkUrl, { method: 'POST', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' }, body })
+            .then(async (r) => ({ ok: r.ok, j: await r.json().catch(() => ({})) }))
+            .then(({ ok, j }) => {
+                if (!ok) {
+                    const msg = j.message || (j.errors ? Object.values(j.errors).flat()[0] : 'Gagal menyimpan.');
+                    throw new Error(msg);
+                }
+                alert(j.message);
+                window.location.reload();
+            })
+            .catch((err) => {
+                $('lb-error').textContent = err.message;
+                $('lb-error').classList.remove('d-none');
+            })
+            .finally(() => { busy = false; $('lb-submit').disabled = false; });
+    });
+})();
+</script>
 @endsection
