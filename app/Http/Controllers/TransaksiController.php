@@ -393,7 +393,7 @@ class TransaksiController extends Controller
                 'packet'        => trim(($g->packet->product->name ?? '') . ' — ' . ($g->packet->name ?? '-'), ' —'),
                 'total_price'   => $total,
                 'paid_amount'   => $paid,
-                'paid_at'       => optional($g->updated_at)->format('d M Y H:i'),
+                'paid_at'       => optional($g->online_paid_at)->format('d M Y H:i'),
                 'remaining'     => max(0, round($total - $paid, 2)),
                 'session_date'  => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
                 'session_time'  => $g->session_time ? substr($g->session_time, 0, 5) : null,
@@ -470,8 +470,12 @@ class TransaksiController extends Controller
                 $transaksi->receipt_code = "INV/" . Carbon::now()->format('Ymd') . "/" . $transaksi->transaction_id;
                 $transaksi->save();
 
-                // Pembukuan lama tetap sama dengan transaksi lunas biasa (expenses + balance).
-                $this->recordIncome($transaksi);
+                // Pembukuan expenses + balance. Kalau webhook Xendit sudah mencatat income
+                // untuk booking ini (lunas penuh online), baris itu DIPINDAHKAN ke transaksi
+                // baru agar tidak dobel; kalau belum ada, catat seperti transaksi lunas biasa.
+                if (!$this->moveGatewayIncome($transaksi, $gateway)) {
+                    $this->recordIncome($transaksi);
+                }
 
                 app(PembayaranService::class)->recordFromGateway(
                     $transaksi,
@@ -869,6 +873,51 @@ class TransaksiController extends Controller
                 $balance->save();
             }
         }
+    }
+
+    /**
+     * Pindahkan income yang sudah dicatat webhook (expenses.name = gateway.receipt_code
+     * atau gateway.order_id) ke transaksi kasir baru. Balance hanya disesuaikan sebesar
+     * selisih nominal. Return false bila tidak ada income gateway.
+     */
+    private function moveGatewayIncome(Transaksi $transaksi, Gateway $gateway): bool
+    {
+        $names = array_values(array_unique(array_filter([$gateway->receipt_code, $gateway->order_id])));
+        if (empty($names)) {
+            return false;
+        }
+
+        $incomes = Expense::where('type', 'income')->whereIn('name', $names)
+            ->orderBy('id')->lockForUpdate()->get();
+        if ($incomes->isEmpty()) {
+            return false;
+        }
+        if ($incomes->count() > 1) {
+            Log::warning('moveGatewayIncome: income gateway ganda, hanya yang pertama dipindahkan', [
+                'gateway_id' => $gateway->transaction_id,
+                'expense_ids' => $incomes->pluck('id')->all(),
+            ]);
+        }
+
+        $income = $incomes->first();
+        $difference = (float) $transaksi->total_price - (float) $income->amount;
+
+        $income->update([
+            'name' => $transaksi->receipt_code,
+            'description' => "Billed To:\nName: {$transaksi->customer_name}\nPhone: {$transaksi->phone_number}\nInvoice Details:\nTransaction Date: "
+                . $transaksi->created_at->format('d-m-Y') . "\nBooking online: {$gateway->order_id}",
+            'amount' => $transaksi->total_price,
+            'paid_amount' => $transaksi->total_price,
+            'remaining_amount' => 0,
+            // expense_date sengaja tidak diubah: tanggal uang masuk via Xendit.
+        ]);
+
+        if ($difference != 0 && ($balance = Balance::first())) {
+            $balance->amount += $difference;
+            $balance->save();
+        }
+
+        return true;
     }
 
     private function deleteIncome(Transaksi $transaksi)

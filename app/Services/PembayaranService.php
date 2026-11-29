@@ -58,11 +58,11 @@ class PembayaranService
     public function recordFromGateway(Transaksi $transaksi, Gateway $gateway, ?float $pelunasan, ?string $paymentType): void
     {
         $total = round((float) $transaksi->total_price, 2);
-        $gatewayPaidAt = $gateway->updated_at ?? $gateway->created_at ?? now();
+        $gatewayPaidAt = $gateway->online_paid_at ?? now();
 
         if ($gateway->status === 'sudah dibayar') {
             $this->create($transaksi, 'penuh', $total, 'xendit', $gatewayPaidAt, Pembayaran::SOURCE_GATEWAY,
-                'lunas via booking online; tanggal dari transaksi_gateway.updated_at', $gateway);
+                'lunas via booking online; tanggal dari ' . ($gateway->paid_at ? 'paid_at Xendit' : 'transaksi_gateway.updated_at'), $gateway);
             return;
         }
 
@@ -71,7 +71,7 @@ class PembayaranService
             throw new \DomainException('Booking online ini belum punya DP yang tercatat.');
         }
         $this->create($transaksi, 'dp', $dp, 'xendit', $gatewayPaidAt, Pembayaran::SOURCE_GATEWAY,
-            'DP booking online; tanggal dari transaksi_gateway.updated_at', $gateway);
+            'DP booking online; tanggal dari ' . ($gateway->paid_at ? 'paid_at Xendit' : 'transaksi_gateway.updated_at'), $gateway);
 
         $sisa = round($total - $dp, 2);
         if ($sisa > 0) {

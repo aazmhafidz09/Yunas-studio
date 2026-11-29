@@ -34,6 +34,19 @@ class Gateway extends Model
         'session_time',
     ];
 
+    protected $casts = [
+        'paid_at' => 'datetime',
+    ];
+
+    /**
+     * Waktu uang online masuk: paid_at dari webhook Xendit; data lama (sebelum
+     * kolom paid_at ada) fallback ke updated_at.
+     */
+    public function getOnlinePaidAtAttribute()
+    {
+        return $this->paid_at ?? $this->updated_at ?? $this->created_at;
+    }
+
     /**
      * Catatan yang ditulis pelanggan saat booking online.
      * Kolom `note` juga memuat info sistem ("Booking online — ..."),

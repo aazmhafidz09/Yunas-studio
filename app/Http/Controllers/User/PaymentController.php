@@ -8,6 +8,7 @@ use App\Models\Transaksi;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Balance;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,8 +92,14 @@ class PaymentController extends Controller
                 return response()->json(['message' => 'Not paid.']);
             }
 
+            // Waktu bayar menurut Xendit (ISO 8601, biasanya UTC) -> Asia/Jakarta.
+            $paidAt = $this->parseXenditPaidAt($payload['paid_at'] ?? null);
+
             // ── Pembayaran BERHASIL ──
-            DB::transaction(function () use ($transaksi, $paymentMethod, $paidAmount, $orderId) {
+            DB::transaction(function () use ($transaksi, $paymentMethod, $paidAmount, $orderId, $paidAt) {
+                // Catat waktu bayar untuk semua hasil (termasuk perlu_review) — uangnya sudah masuk.
+                $transaksi->paid_at = $paidAt;
+
 
                 // ── Deteksi pembayaran yang datang TERLAMBAT ──
                 // Kasus: transaksi ini sudah lebih dulu ditandai 'gagal'
@@ -342,6 +349,22 @@ private function buildWhatsappMessage(Gateway $transaksi): string
         if ($expense) {
             $expense->delete();
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // HELPER — paid_at dari payload Xendit, dikonversi ke Asia/Jakarta.
+    // Payload tidak valid / kosong -> now().
+    // ═══════════════════════════════════════════════════════════════════
+    private function parseXenditPaidAt($value): Carbon
+    {
+        if (is_string($value) && trim($value) !== '') {
+            try {
+                return Carbon::parse($value)->setTimezone('Asia/Jakarta');
+            } catch (\Throwable $e) {
+                Log::warning("Xendit Webhook: paid_at tidak valid ({$value}), pakai now()");
+            }
+        }
+        return now('Asia/Jakarta');
     }
 
     // ═══════════════════════════════════════════════════════════════════
