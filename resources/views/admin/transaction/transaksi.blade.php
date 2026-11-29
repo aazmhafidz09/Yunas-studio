@@ -1377,7 +1377,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
 {{-- LUNASI BOOKING ONLINE: tautkan booking transaksi_gateway (DP/lunas via Xendit) ke transaksi kasir --}}
 <div class="modal fade" id="lunasiBookingModal" tabindex="-1" aria-labelledby="lunasiBookingModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="lunasiBookingModalLabel"><i class="bx bx-link me-1"></i> Lunasi Booking Online</h5>
@@ -1385,17 +1385,42 @@ document.addEventListener('DOMContentLoaded', function () {
             </div>
             <div class="modal-body">
                 <div id="lb-search-step">
-                    <label for="lb-search" class="form-label">Cari booking (nama, nomor WA, atau Order ID)</label>
-                    <div class="input-group mb-2">
-                        <input type="text" id="lb-search" class="form-control" placeholder="contoh: Budi / 0812... / INV-20261127-5" autocomplete="off">
-                        <span class="input-group-text"><i class="bx bx-search-alt-2"></i></span>
+                    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+                        <div class="flex-grow-1" style="max-width: 420px;">
+                            <label for="lb-search" class="form-label mb-1">Cari booking</label>
+                            <div class="input-group">
+                                <input type="text" id="lb-search" class="form-control" placeholder="Nama, nomor WA, atau Order ID" autocomplete="off">
+                                <span class="input-group-text"><i class="bx bx-search-alt-2"></i></span>
+                            </div>
+                        </div>
+                        <small class="text-muted">Booking DP / Lunas dari Payment Gateway yang belum ditautkan, terbaru di atas.</small>
                     </div>
-                    <small class="text-muted d-block mb-3">Hanya booking berstatus DP / Lunas yang belum ditautkan ke transaksi kasir.</small>
-                    <div id="lb-results"></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover table-nowrap align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Pelanggan</th>
+                                    <th>Order ID</th>
+                                    <th>Produk</th>
+                                    <th class="text-end">Total</th>
+                                    <th class="text-end">Dibayar Online</th>
+                                    <th class="text-end">Sisa</th>
+                                    <th>Jadwal Sesi</th>
+                                    <th>Status</th>
+                                    <th class="text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lb-results"></tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                        <small class="text-muted" id="lb-info"></small>
+                        <nav><ul class="pagination pagination-sm mb-0" id="lb-pagination"></ul></nav>
+                    </div>
                 </div>
 
                 <div id="lb-pay-step" class="d-none">
-                    <button type="button" class="btn btn-link px-0 mb-2" id="lb-back"><i class="bx bx-arrow-back me-1"></i> Kembali ke pencarian</button>
+                    <button type="button" class="btn btn-link px-0 mb-2" id="lb-back"><i class="bx bx-arrow-back me-1"></i> Kembali ke daftar booking</button>
                     <div class="card border mb-3">
                         <div class="card-body py-2" id="lb-selected"></div>
                     </div>
@@ -1445,6 +1470,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     let timer = null, results = [], selected = null, busy = false;
+    let currentPage = 1, lastPage = 1, requestSeq = 0;
 
     function reset() {
         selected = null;
@@ -1454,37 +1480,73 @@ document.addEventListener('DOMContentLoaded', function () {
         $('lb-error').classList.add('d-none');
     }
 
-    function render() {
+    function render(meta) {
         const box = $('lb-results');
         if (!results.length) {
-            box.innerHTML = $('lb-search').value.trim().length >= 2
-                ? '<p class="text-muted text-center my-3">Tidak ada booking yang cocok.</p>' : '';
-            return;
+            box.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">${
+                $('lb-search').value.trim() ? 'Tidak ada booking yang cocok.' : 'Belum ada booking DP / Lunas yang perlu dilunasi.'
+            }</td></tr>`;
+        } else {
+            box.innerHTML = results.map((r, i) => `
+                <tr>
+                    <td>
+                        <div class="fw-semibold">${esc(r.customer_name)}</div>
+                        <div class="font-size-12 text-muted"><i class="bx bx-phone"></i> ${esc(r.phone_number || '-')}</div>
+                    </td>
+                    <td>
+                        <div class="font-size-12">${esc(r.order_id || '-')}</div>
+                        <div class="font-size-12 text-muted">${esc(r.created_at || '')}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">${esc(r.product)}</div>
+                        <div class="font-size-12 text-muted">${esc(r.packet_name)}</div>
+                    </td>
+                    <td class="text-end fw-semibold">${rp(r.total_price)}</td>
+                    <td class="text-end">
+                        ${rp(r.paid_amount)}
+                        <div class="font-size-12 text-muted">${esc(r.paid_at || '')}</div>
+                    </td>
+                    <td class="text-end ${r.remaining > 0 ? 'text-danger fw-semibold' : 'text-success'}">${r.remaining > 0 ? rp(r.remaining) : 'Lunas'}</td>
+                    <td>${esc(r.session_date || '-')}<div class="font-size-12 text-muted">${esc(r.session_time || '')}</div></td>
+                    <td><span class="badge ${r.status === 'dp' ? 'bg-info' : 'bg-success'}">${r.status === 'dp' ? 'DP' : 'Lunas'}</span></td>
+                    <td class="text-center"><button type="button" class="btn btn-primary btn-sm" data-idx="${i}">${r.remaining > 0 ? 'Lunasi' : 'Tautkan'}</button></td>
+                </tr>`).join('');
         }
-        box.innerHTML = '<div class="list-group">' + results.map((r, i) => `
-            <button type="button" class="list-group-item list-group-item-action" data-idx="${i}">
-                <div class="d-flex justify-content-between flex-wrap gap-1">
-                    <strong>${esc(r.customer_name)}</strong>
-                    <span class="badge ${r.status === 'dp' ? 'bg-info' : 'bg-success'}">${r.status === 'dp' ? 'DP' : 'Lunas'}</span>
-                </div>
-                <div class="font-size-12 text-muted">${esc(r.phone_number)} · ${esc(r.order_id)} · ${esc(r.packet)}</div>
-                <div class="font-size-12">
-                    Total <strong>${rp(r.total_price)}</strong> ·
-                    ${r.status === 'dp' ? 'DP' : 'Dibayar'} ${rp(r.paid_amount)} (${esc(r.paid_at)}) ·
-                    Sisa <strong class="text-danger">${rp(r.remaining)}</strong>
-                </div>
-                <div class="font-size-12 text-muted">Sesi: ${esc(r.session_date || '-')} ${esc(r.session_time || '')}</div>
-            </button>`).join('') + '</div>';
+
+        currentPage = meta?.current_page || 1;
+        lastPage = meta?.last_page || 1;
+        $('lb-info').textContent = meta && meta.total
+            ? `Menampilkan ${meta.from}–${meta.to} dari ${meta.total} booking` : '';
+
+        // Pagination: Prev, beberapa nomor halaman di sekitar halaman aktif, Next
+        const pages = [];
+        const from = Math.max(1, currentPage - 2), to = Math.min(lastPage, currentPage + 2);
+        const item = (label, page, { active = false, disabled = false } = {}) =>
+            `<li class="page-item ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}">
+                <a class="page-link" href="#" data-page="${page}">${label}</a></li>`;
+        pages.push(item('&laquo;', currentPage - 1, { disabled: currentPage <= 1 }));
+        if (from > 1) pages.push(item('1', 1), from > 2 ? item('…', from, { disabled: true }) : '');
+        for (let p = from; p <= to; p++) pages.push(item(p, p, { active: p === currentPage }));
+        if (to < lastPage) pages.push(to < lastPage - 1 ? item('…', to, { disabled: true }) : '', item(lastPage, lastPage));
+        pages.push(item('&raquo;', currentPage + 1, { disabled: currentPage >= lastPage }));
+        $('lb-pagination').innerHTML = lastPage > 1 ? pages.join('') : '';
     }
 
-    function search() {
+    function load(page = 1) {
+        const seq = ++requestSeq;
         const q = $('lb-search').value.trim();
-        if (q.length < 2) { results = []; render(); return; }
-        $('lb-results').innerHTML = '<p class="text-muted text-center my-3"><i class="bx bx-loader bx-spin"></i> Mencari...</p>';
-        fetch(searchUrl + '?q=' + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } })
-            .then((r) => r.json())
-            .then((j) => { results = j.data || []; render(); })
-            .catch(() => { $('lb-results').innerHTML = '<p class="text-danger text-center my-3">Gagal memuat data.</p>'; });
+        $('lb-results').innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="bx bx-loader bx-spin"></i> Memuat...</td></tr>';
+        fetch(searchUrl + '?q=' + encodeURIComponent(q) + '&page=' + page, { headers: { 'Accept': 'application/json' } })
+            .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+            .then((j) => {
+                if (seq !== requestSeq) return; // abaikan respons lama (ketikan cepat)
+                results = j.data || [];
+                render(j.meta);
+            })
+            .catch(() => {
+                if (seq !== requestSeq) return;
+                $('lb-results').innerHTML = '<tr><td colspan="9" class="text-center text-danger py-4">Gagal memuat data.</td></tr>';
+            });
     }
 
     function choose(r) {
@@ -1510,14 +1572,26 @@ document.addEventListener('DOMContentLoaded', function () {
         $('lb-paid-at').min = r.paid_at_value || '';
     }
 
-    $('lb-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
+    $('lb-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(1), 350); });
+    $('lb-pagination').addEventListener('click', (e) => {
+        const a = e.target.closest('[data-page]');
+        if (!a) return;
+        e.preventDefault();
+        const page = Number(a.dataset.page);
+        if (a.parentElement.classList.contains('disabled') || page < 1 || page > lastPage || page === currentPage) return;
+        load(page);
+    });
     $('lb-results').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-idx]');
         if (btn) choose(results[Number(btn.dataset.idx)]);
     });
     $('lb-back').addEventListener('click', reset);
     $('lunasiBookingModal').addEventListener('hidden.bs.modal', reset);
-    $('lunasiBookingModal').addEventListener('shown.bs.modal', () => $('lb-search').focus());
+    $('lunasiBookingModal').addEventListener('shown.bs.modal', () => {
+        // Selalu muat ulang saat dibuka agar booking yang baru ditautkan/masuk ikut ter-update.
+        load(1);
+        $('lb-search').focus();
+    });
 
     $('lb-submit').addEventListener('click', () => {
         if (!selected || busy) return;

@@ -398,42 +398,54 @@ class TransaksiController extends Controller
     {
         $this->authorizeAdmin();
         $q = trim((string) $request->input('q', ''));
-        if (mb_strlen($q) < 2) {
-            return response()->json(['data' => []]);
-        }
 
-        $rows = Gateway::with('packet.product')
+        // Default (tanpa kata kunci): semua booking yang bisa dilunasi, terbaru dulu, 10 per halaman.
+        $page = Gateway::with('packet.product')
             ->whereIn('status', ['dp', 'sudah dibayar'])
             ->whereNotIn('transaction_id', Transaksi::whereNotNull('gateway_id')->select('gateway_id'))
-            ->where(function ($w) use ($q) {
-                $w->where('customer_name', 'like', "%{$q}%")
-                  ->orWhere('phone_number', 'like', "%{$q}%")
-                  ->orWhere('order_id', 'like', "%{$q}%");
+            ->when($q !== '', function ($query) use ($q) {
+                $query->where(function ($w) use ($q) {
+                    $w->where('customer_name', 'like', "%{$q}%")
+                      ->orWhere('phone_number', 'like', "%{$q}%")
+                      ->orWhere('order_id', 'like', "%{$q}%");
+                });
             })
+            ->orderByDesc('created_at')
             ->orderByDesc('transaction_id')
-            ->limit(20)
-            ->get();
+            ->paginate(10);
 
-        return response()->json(['data' => $rows->map(function (Gateway $g) {
-            $total = (float) $g->total_price;
-            $paid = $g->status === 'sudah dibayar' ? $total : (float) $g->dp_amount;
-            return [
-                'id'            => $g->transaction_id,
-                'order_id'      => $g->order_id,
-                'customer_name' => $g->customer_name,
-                'phone_number'  => $g->phone_number,
-                'status'        => $g->status,
-                'packet'        => trim(($g->packet->product->name ?? '') . ' — ' . ($g->packet->name ?? '-'), ' —'),
-                'total_price'   => $total,
-                'paid_amount'   => $paid,
-                'paid_at'       => optional($g->online_paid_at)->format('d M Y H:i'),
-                'paid_at_value' => optional($g->online_paid_at)->format('Y-m-d\TH:i'),
-                'paid_at_source'=> $g->paid_at ? 'Xendit' : 'perkiraan (updated_at)',
-                'remaining'     => max(0, round($total - $paid, 2)),
-                'session_date'  => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
-                'session_time'  => $g->session_time ? substr($g->session_time, 0, 5) : null,
-            ];
-        })]);
+        return response()->json([
+            'data' => $page->getCollection()->map(function (Gateway $g) {
+                $total = (float) $g->total_price;
+                $paid = $g->status === 'sudah dibayar' ? $total : (float) $g->dp_amount;
+                return [
+                    'id'            => $g->transaction_id,
+                    'order_id'      => $g->order_id,
+                    'customer_name' => $g->customer_name,
+                    'phone_number'  => $g->phone_number,
+                    'status'        => $g->status,
+                    'product'       => $g->packet->product->name ?? '-',
+                    'packet_name'   => $g->packet->name ?? '-',
+                    'packet'        => trim(($g->packet->product->name ?? '') . ' — ' . ($g->packet->name ?? '-'), ' —'),
+                    'total_price'   => $total,
+                    'paid_amount'   => $paid,
+                    'paid_at'       => optional($g->online_paid_at)->format('d M Y H:i'),
+                    'paid_at_value' => optional($g->online_paid_at)->format('Y-m-d\TH:i'),
+                    'paid_at_source'=> $g->paid_at ? 'Xendit' : 'perkiraan (updated_at)',
+                    'remaining'     => max(0, round($total - $paid, 2)),
+                    'created_at'    => optional($g->created_at)->format('d M Y, H:i'),
+                    'session_date'  => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
+                    'session_time'  => $g->session_time ? substr($g->session_time, 0, 5) : null,
+                ];
+            })->values(),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page'    => $page->lastPage(),
+                'total'        => $page->total(),
+                'from'         => $page->firstItem(),
+                'to'           => $page->lastItem(),
+            ],
+        ]);
     }
 
     // ═══════════════════════════════════════════════════════════════════
