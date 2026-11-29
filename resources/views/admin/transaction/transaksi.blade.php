@@ -1395,7 +1395,20 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <span class="input-group-text"><i class="bx bx-search-alt-2"></i></span>
                             </div>
                         </div>
-                        <small class="text-muted">Booking DP / Lunas dari Payment Gateway yang belum ditautkan, terbaru di atas.</small>
+                        <div style="min-width: 200px;">
+                            <label for="lb-status" class="form-label mb-1">Status</label>
+                            <select id="lb-status" class="form-select">
+                                <option value="">Semua booking</option>
+                                <option value="belum_tertaut">Belum ditautkan</option>
+                                <option value="belum dibayar">Belum Dibayar</option>
+                                <option value="dp">DP</option>
+                                <option value="sudah dibayar">Lunas</option>
+                                <option value="gagal">Gagal / Expired</option>
+                                <option value="perlu_review">Perlu Review</option>
+                                <option value="tertaut">Sudah ditautkan</option>
+                            </select>
+                        </div>
+                        <small class="text-muted ms-auto">Semua booking dari Payment Gateway, terbaru di atas.</small>
                     </div>
                     <div class="table-responsive">
                         <table class="table table-sm table-hover table-nowrap align-middle mb-0">
@@ -1426,19 +1439,20 @@ document.addEventListener('DOMContentLoaded', function () {
                     <div class="card border mb-3">
                         <div class="card-body py-2" id="lb-selected"></div>
                     </div>
-                    <div class="mb-3">
+                    <div id="lb-status-warning" class="alert alert-warning d-none"></div>
+                    <div class="mb-3" id="lb-dp-paid-at-group">
                         <label for="lb-dp-paid-at" class="form-label" id="lb-dp-paid-at-label">Tanggal DP Online</label>
                         <input type="datetime-local" id="lb-dp-paid-at" class="form-control">
                         <small class="text-muted" id="lb-dp-paid-at-hint"></small>
                     </div>
                     <div id="lb-pelunasan-fields">
                         <div class="mb-3">
-                            <label for="lb-pelunasan" class="form-label">Nominal Pelunasan (Rp)</label>
+                            <label for="lb-pelunasan" class="form-label" id="lb-pelunasan-label">Nominal Pelunasan (Rp)</label>
                             <input type="number" id="lb-pelunasan" class="form-control" min="0" readonly>
-                            <small class="text-muted">Harus sama dengan sisa tagihan.</small>
+                            <small class="text-muted" id="lb-pelunasan-hint">Harus sama dengan sisa tagihan.</small>
                         </div>
                         <div class="mb-3">
-                            <label for="lb-payment-type" class="form-label">Metode Pembayaran Pelunasan</label>
+                            <label for="lb-payment-type" class="form-label" id="lb-payment-type-label">Metode Pembayaran Pelunasan</label>
                             <select id="lb-payment-type" class="form-select">
                                 @foreach (\App\Models\Pembayaran::PAYMENT_TYPES as $val => $label)
                                     <option value="{{ $val }}">{{ $label }}</option>
@@ -1446,7 +1460,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             </select>
                         </div>
                         <div class="mb-3">
-                            <label for="lb-paid-at" class="form-label">Tanggal Bayar Pelunasan</label>
+                            <label for="lb-paid-at" class="form-label" id="lb-paid-at-label">Tanggal Bayar Pelunasan</label>
                             <input type="datetime-local" id="lb-paid-at" class="form-control">
                             <small class="text-muted">Default sekarang. Tidak boleh sebelum tanggal DP; lebih dari 7 hari lalu hanya admin.</small>
                         </div>
@@ -1484,11 +1498,24 @@ document.addEventListener('DOMContentLoaded', function () {
         $('lb-error').classList.add('d-none');
     }
 
+    const STATUS_BADGES = {
+        'belum dibayar': ['bg-warning', 'Belum Dibayar'],
+        'menunggu pembayaran': ['bg-warning', 'Menunggu Bayar'],
+        'dp': ['bg-info', 'DP'],
+        'sudah dibayar': ['bg-success', 'Lunas'],
+        'gagal': ['bg-danger', 'Gagal'],
+        'perlu_review': ['bg-dark', 'Perlu Review'],
+    };
+    const statusBadge = (s) => {
+        const [cls, label] = STATUS_BADGES[s] || ['bg-secondary', s || '-'];
+        return `<span class="badge ${cls}">${esc(label)}</span>`;
+    };
+
     function render(meta) {
         const box = $('lb-results');
         if (!results.length) {
             box.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">${
-                $('lb-search').value.trim() ? 'Tidak ada booking yang cocok.' : 'Belum ada booking DP / Lunas yang perlu dilunasi.'
+                ($('lb-search').value.trim() || $('lb-status').value) ? 'Tidak ada booking yang cocok.' : 'Belum ada booking di Payment Gateway.'
             }</td></tr>`;
         } else {
             box.innerHTML = results.map((r, i) => `
@@ -1507,13 +1534,19 @@ document.addEventListener('DOMContentLoaded', function () {
                     </td>
                     <td class="text-end fw-semibold">${rp(r.total_price)}</td>
                     <td class="text-end">
-                        ${rp(r.paid_amount)}
+                        ${r.has_online_paid ? rp(r.paid_amount) : '<span class="text-muted">–</span>'}
                         <div class="font-size-12 text-muted">${esc(r.paid_at || '')}</div>
                     </td>
                     <td class="text-end ${r.remaining > 0 ? 'text-danger fw-semibold' : 'text-success'}">${r.remaining > 0 ? rp(r.remaining) : 'Lunas'}</td>
                     <td>${esc(r.session_date || '-')}<div class="font-size-12 text-muted">${esc(r.session_time || '')}</div></td>
-                    <td><span class="badge ${r.status === 'dp' ? 'bg-info' : 'bg-success'}">${r.status === 'dp' ? 'DP' : 'Lunas'}</span></td>
-                    <td class="text-center"><button type="button" class="btn btn-primary btn-sm" data-idx="${i}">${r.remaining > 0 ? 'Lunasi' : 'Tautkan'}</button></td>
+                    <td>${statusBadge(r.status)}</td>
+                    <td class="text-center">${
+                        r.linked_receipt
+                            ? `<span class="badge bg-light text-dark" title="Sudah ditautkan ke transaksi kasir">Sudah ditautkan</span><div class="font-size-12 text-muted">${esc(r.linked_receipt)}</div>`
+                            : r.payable
+                                ? `<button type="button" class="btn btn-primary btn-sm" data-idx="${i}">${r.remaining > 0 ? 'Lunasi' : 'Tautkan'}</button>`
+                                : `<span class="badge bg-warning-subtle text-warning-emphasis" title="Selesaikan dulu di menu Payment Gateway">Perlu review</span>`
+                    }</td>
                 </tr>`).join('');
         }
 
@@ -1540,7 +1573,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const seq = ++requestSeq;
         const q = $('lb-search').value.trim();
         $('lb-results').innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="bx bx-loader bx-spin"></i> Memuat...</td></tr>';
-        fetch(searchUrl + '?q=' + encodeURIComponent(q) + '&page=' + page, {
+        fetch(searchUrl + '?q=' + encodeURIComponent(q) + '&status=' + encodeURIComponent($('lb-status').value) + '&page=' + page, {
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
         })
@@ -1567,21 +1600,44 @@ document.addEventListener('DOMContentLoaded', function () {
         $('lb-selected').innerHTML = `
             <div class="fw-bold">${esc(r.customer_name)} <span class="text-muted fw-normal">· ${esc(r.phone_number)}</span></div>
             <div class="font-size-12 text-muted">${esc(r.order_id)} · ${esc(r.packet)} · Sesi ${esc(r.session_date || '-')} ${esc(r.session_time || '')}</div>
-            <div class="mt-1">Total ${rp(r.total_price)} · ${r.status === 'dp' ? 'DP' : 'Dibayar'} ${rp(r.paid_amount)} <small class="text-muted">(${esc(r.paid_at)})</small> · Sisa <strong>${rp(r.remaining)}</strong></div>`;
+            <div class="mt-1">Status ${statusBadge(r.status)} · Total ${rp(r.total_price)}
+                ${r.has_online_paid ? `· ${r.status === 'dp' ? 'DP' : 'Dibayar'} online ${rp(r.paid_amount)} <small class="text-muted">(${esc(r.paid_at)})</small>` : '· Belum ada pembayaran online'}
+                · Sisa <strong>${rp(r.remaining)}</strong></div>`;
+
         const needsPayment = r.remaining > 0;
+        const fullAtCashier = !r.has_online_paid; // belum dibayar / gagal / bayar di lokasi
         $('lb-pelunasan-fields').classList.toggle('d-none', !needsPayment);
         $('lb-full-info').classList.toggle('d-none', needsPayment);
         $('lb-pelunasan').value = needsPayment ? r.remaining : '';
 
+        $('lb-pelunasan-label').textContent = fullAtCashier ? 'Nominal Pembayaran (Rp)' : 'Nominal Pelunasan (Rp)';
+        $('lb-pelunasan-hint').textContent = fullAtCashier ? 'Dibayar penuh di kasir, harus sama dengan total tagihan.' : 'Harus sama dengan sisa tagihan.';
+        $('lb-payment-type-label').textContent = fullAtCashier ? 'Metode Pembayaran' : 'Metode Pembayaran Pelunasan';
+        $('lb-paid-at-label').textContent = fullAtCashier ? 'Tanggal Bayar' : 'Tanggal Bayar Pelunasan';
+
+        // Tanggal bayar online hanya relevan jika memang ada pembayaran online.
+        $('lb-dp-paid-at-group').classList.toggle('d-none', fullAtCashier);
         $('lb-dp-paid-at-label').textContent = needsPayment ? 'Tanggal DP Online' : 'Tanggal Bayar Online';
-        $('lb-dp-paid-at').value = r.paid_at_value || '';
+        $('lb-dp-paid-at').value = fullAtCashier ? '' : (r.paid_at_value || '');
         $('lb-dp-paid-at').max = window.yunasNowLocal();
         $('lb-dp-paid-at-hint').textContent = 'Default dari booking online (' + (r.paid_at_source || '-') + '). Ubah hanya jika memang berbeda.';
         window.yunasResetPaidAt($('lb-paid-at'));
-        $('lb-paid-at').min = r.paid_at_value || '';
+        $('lb-paid-at').min = fullAtCashier ? '' : (r.paid_at_value || '');
+
+        const warn = $('lb-status-warning');
+        if (r.status === 'gagal') {
+            warn.textContent = 'Booking ini berstatus Gagal/Expired. Pastikan jadwal sesi masih tersedia dan tidak bentrok sebelum melunasi.';
+            warn.classList.remove('d-none');
+        } else if (fullAtCashier && r.status !== 'belum dibayar' && r.status !== 'menunggu pembayaran') {
+            warn.textContent = 'Status booking: ' + r.status + '. Pastikan data sudah benar sebelum melunasi.';
+            warn.classList.remove('d-none');
+        } else {
+            warn.classList.add('d-none');
+        }
     }
 
     $('lb-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(1), 350); });
+    $('lb-status').addEventListener('change', () => load(1));
     $('lb-pagination').addEventListener('click', (e) => {
         const a = e.target.closest('[data-page]');
         if (!a) return;
@@ -1615,7 +1671,8 @@ document.addEventListener('DOMContentLoaded', function () {
     $('lb-submit').addEventListener('click', () => {
         if (!selected || busy) return;
         const needsPayment = selected.remaining > 0;
-        if (needsPayment && !confirm('Terima pelunasan ' + rp(selected.remaining) + ' (' + $('lb-payment-type').value + ') untuk ' + selected.customer_name + '?')) return;
+        const kind = selected.has_online_paid ? 'pelunasan' : 'pembayaran penuh';
+        if (needsPayment && !confirm('Terima ' + kind + ' ' + rp(selected.remaining) + ' (' + $('lb-payment-type').value + ') untuk ' + selected.customer_name + '?')) return;
 
         busy = true;
         $('lb-submit').disabled = true;

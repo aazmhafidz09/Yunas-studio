@@ -95,6 +95,21 @@ class PaymentController extends Controller
             // Waktu bayar menurut Xendit (ISO 8601, biasanya UTC) -> Asia/Jakarta.
             $paidAt = $this->parseXenditPaidAt($payload['paid_at'] ?? null);
 
+            // ── Booking sudah dilunasi di kasir (Lunasi Booking Online) ──
+            // Uang online yang masuk belakangan TIDAK boleh dicatat sebagai income kedua.
+            // Tandai perlu_review agar admin memutuskan refund / koreksi secara manual.
+            $linkedTransaksi = Transaksi::where('gateway_id', $transaksi->transaction_id)->first();
+            if ($linkedTransaksi) {
+                $transaksi->status = 'perlu_review';
+                $transaksi->paid_at = $paidAt;
+                $transaksi->note = ($transaksi->note ?? '')
+                    . " [PENTING: Pembayaran online Rp{$paidAmount} diterima setelah booking {$orderId}"
+                    . " dilunasi di kasir ({$linkedTransaksi->receipt_code}). Perlu review admin — kemungkinan refund.]";
+                $transaksi->save();
+                Log::warning("Transaksi {$orderId}: dibayar online setelah dilunasi di kasir ({$linkedTransaksi->receipt_code}). Perlu review.");
+                return response()->json(['message' => 'Already settled at cashier; flagged for review.']);
+            }
+
             // ── Pembayaran BERHASIL ──
             DB::transaction(function () use ($transaksi, $paymentMethod, $paidAmount, $orderId, $paidAt) {
                 // Catat waktu bayar untuk semua hasil (termasuk perlu_review) — uangnya sudah masuk.

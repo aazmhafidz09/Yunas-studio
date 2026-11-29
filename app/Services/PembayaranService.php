@@ -76,6 +76,18 @@ class PembayaranService
             $gatewayPaidAt = $dpPaidAt;
         }
 
+        // Belum ada pembayaran online (belum dibayar / bayar di lokasi / gagal / dp tanpa nominal):
+        // seluruh tagihan dibayar di kasir -> satu baris 'penuh'.
+        if ((float) $gateway->online_paid_amount <= 0) {
+            if ($pelunasan === null || abs($pelunasan - $total) >= 0.005) {
+                throw new \DomainException('Nominal pembayaran harus sama dengan total tagihan Rp' . number_format($total, 0, ',', '.') . '.');
+            }
+            $this->create($transaksi, 'penuh', $total, Pembayaran::metodeFromPaymentType($paymentType),
+                $this->manualPaidAt($transaksi, 'penuh', $pelunasanPaidAt),
+                Pembayaran::SOURCE_KASIR, "dibayar penuh di kasir (booking online {$gateway->order_id}, status {$gateway->status})");
+            return;
+        }
+
         if ($gateway->status === 'sudah dibayar') {
             $this->create($transaksi, 'penuh', $total, 'xendit', $gatewayPaidAt, Pembayaran::SOURCE_GATEWAY,
                 'lunas via booking online; tanggal dari ' . ($gateway->paid_at ? 'paid_at Xendit' : 'transaksi_gateway.updated_at'), $gateway);

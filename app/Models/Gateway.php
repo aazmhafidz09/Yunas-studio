@@ -38,6 +38,21 @@ class Gateway extends Model
         'paid_at' => 'datetime',
     ];
 
+    /** Status yang tidak bisa dilunasi dari kasir sebelum ditinjau admin di Payment Gateway. */
+    public const STATUS_NOT_PAYABLE = ['perlu_review'];
+
+    /** Nominal yang sudah dibayar online (DP / lunas). 0 jika belum ada pembayaran online. */
+    public function getOnlinePaidAmountAttribute(): float
+    {
+        if ($this->status === 'sudah dibayar') {
+            return (float) $this->total_price;
+        }
+        if ($this->status === 'dp' && (float) $this->dp_amount > 0) {
+            return (float) $this->dp_amount;
+        }
+        return 0.0;
+    }
+
     /**
      * Waktu uang online masuk: paid_at dari webhook Xendit; data lama (sebelum
      * kolom paid_at ada) fallback ke updated_at.

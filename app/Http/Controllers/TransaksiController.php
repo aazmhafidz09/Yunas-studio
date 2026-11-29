@@ -402,11 +402,16 @@ class TransaksiController extends Controller
     {
         $this->authorizeAdmin();
         $q = trim((string) $request->input('q', ''));
+        $status = (string) $request->input('status', '');
 
-        // Default (tanpa kata kunci): semua booking yang bisa dilunasi, terbaru dulu, 10 per halaman.
+        // Semua booking di Payment Gateway (sama seperti halaman Payment Gateway), terbaru dulu.
+        // Booking yang sudah ditautkan tetap tampil tapi tidak bisa dilunasi lagi.
+        $linked = Transaksi::whereNotNull('gateway_id')->pluck('receipt_code', 'gateway_id');
+
         $page = Gateway::with('packet.product')
-            ->whereIn('status', ['dp', 'sudah dibayar'])
-            ->whereNotIn('transaction_id', Transaksi::whereNotNull('gateway_id')->select('gateway_id'))
+            ->when($status === 'tertaut', fn ($query) => $query->whereIn('transaction_id', $linked->keys()))
+            ->when($status === 'belum_tertaut', fn ($query) => $query->whereNotIn('transaction_id', $linked->keys()))
+            ->when(!in_array($status, ['', 'tertaut', 'belum_tertaut'], true), fn ($query) => $query->where('status', $status))
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($w) use ($q) {
                     $w->where('customer_name', 'like', "%{$q}%")
@@ -419,27 +424,32 @@ class TransaksiController extends Controller
             ->paginate(10);
 
         return response()->json([
-            'data' => $page->getCollection()->map(function (Gateway $g) {
+            'data' => $page->getCollection()->map(function (Gateway $g) use ($linked) {
                 $total = (float) $g->total_price;
-                $paid = $g->status === 'sudah dibayar' ? $total : (float) $g->dp_amount;
+                $paid = $g->online_paid_amount;
+                $linkedReceipt = $linked[$g->transaction_id] ?? null;
                 return [
-                    'id'            => $g->transaction_id,
-                    'order_id'      => $g->order_id,
-                    'customer_name' => $g->customer_name,
-                    'phone_number'  => $g->phone_number,
-                    'status'        => $g->status,
-                    'product'       => $g->packet->product->name ?? '-',
-                    'packet_name'   => $g->packet->name ?? '-',
-                    'packet'        => trim(($g->packet->product->name ?? '') . ' — ' . ($g->packet->name ?? '-'), ' —'),
-                    'total_price'   => $total,
-                    'paid_amount'   => $paid,
-                    'paid_at'       => optional($g->online_paid_at)->format('d M Y H:i'),
-                    'paid_at_value' => optional($g->online_paid_at)->format('Y-m-d\TH:i'),
-                    'paid_at_source'=> $g->paid_at ? 'Xendit' : 'perkiraan (updated_at)',
-                    'remaining'     => max(0, round($total - $paid, 2)),
-                    'created_at'    => optional($g->created_at)->format('d M Y, H:i'),
-                    'session_date'  => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
-                    'session_time'  => $g->session_time ? substr($g->session_time, 0, 5) : null,
+                    'id'              => $g->transaction_id,
+                    'order_id'        => $g->order_id,
+                    'customer_name'   => $g->customer_name,
+                    'phone_number'    => $g->phone_number,
+                    'status'          => $g->status,
+                    'product'         => $g->packet->product->name ?? '-',
+                    'packet_name'     => $g->packet->name ?? '-',
+                    'packet'          => trim(($g->packet->product->name ?? '') . ' — ' . ($g->packet->name ?? '-'), ' —'),
+                    'total_price'     => $total,
+                    'paid_amount'     => $paid,
+                    'has_online_paid' => $paid > 0,
+                    'paid_at'         => $paid > 0 ? optional($g->online_paid_at)->format('d M Y H:i') : null,
+                    'paid_at_value'   => $paid > 0 ? optional($g->online_paid_at)->format('Y-m-d\TH:i') : null,
+                    'paid_at_source'  => $g->paid_at ? 'Xendit' : 'perkiraan (updated_at)',
+                    'remaining'       => max(0, round($total - $paid, 2)),
+                    'note'            => $g->customer_note,
+                    'created_at'      => optional($g->created_at)->format('d M Y, H:i'),
+                    'session_date'    => $g->session_date ? Carbon::parse($g->session_date)->translatedFormat('d M Y') : null,
+                    'session_time'    => $g->session_time ? substr($g->session_time, 0, 5) : null,
+                    'linked_receipt'  => $linkedReceipt,
+                    'payable'         => !$linkedReceipt && !in_array($g->status, Gateway::STATUS_NOT_PAYABLE, true),
                 ];
             })->values(),
             'meta' => [
@@ -477,8 +487,8 @@ class TransaksiController extends Controller
                 if (!$gateway) {
                     throw new \DomainException('Booking online tidak ditemukan.');
                 }
-                if (!in_array($gateway->status, ['dp', 'sudah dibayar'], true)) {
-                    throw new \DomainException('Booking ini belum DP/lunas di pembayaran online.');
+                if (in_array($gateway->status, Gateway::STATUS_NOT_PAYABLE, true)) {
+                    throw new \DomainException('Booking ini berstatus perlu review. Selesaikan dulu di menu Payment Gateway.');
                 }
                 if (Transaksi::where('gateway_id', $gateway->transaction_id)->lockForUpdate()->exists()) {
                     throw new \DomainException('Booking ini sudah ditautkan ke transaksi lain.');
@@ -486,9 +496,10 @@ class TransaksiController extends Controller
                 if (empty($gateway->phone_number) || !Packet::whereKey($gateway->packet_id)->exists()) {
                     throw new \DomainException('Data booking tidak lengkap (nomor WA / paket). Lengkapi dulu di menu Transaksi Online.');
                 }
-                $isDp = $gateway->status === 'dp';
-                if ($isDp && empty($validated['payment_type'])) {
-                    throw new \DomainException('Pilih metode pembayaran pelunasan.');
+                $isDp = $gateway->status === 'dp' && (float) $gateway->dp_amount > 0;
+                $needsKasirPayment = $gateway->status !== 'sudah dibayar';
+                if ($needsKasirPayment && empty($validated['payment_type'])) {
+                    throw new \DomainException('Pilih metode pembayaran.');
                 }
 
                 $user = User::firstOrCreate(
@@ -513,7 +524,7 @@ class TransaksiController extends Controller
                     'total_price'    => max(0, (float) $gateway->total_price),
                     // Sama seperti update(): DP tetap disimpan saat status menjadi lunas.
                     'dp_amount'      => $isDp ? $gateway->dp_amount : null,
-                    'payment_type'   => $isDp ? $validated['payment_type'] : ($gateway->payment_type ?: 'none'),
+                    'payment_type'   => $needsKasirPayment ? $validated['payment_type'] : ($gateway->payment_type ?: 'none'),
                     'discount'       => (float) $gateway->discount,
                     'note'           => trim(($gateway->note ?? '') . "\n[Dari booking online {$gateway->order_id}]"),
                     'order_id'       => $orderIdFree ? $gateway->order_id : null,
