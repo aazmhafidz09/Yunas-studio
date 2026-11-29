@@ -125,6 +125,43 @@
         border: 1.5px solid #fff;
         line-height: 1;
     }
+    .broadcast-recipient-item {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0.55rem 0.75rem;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        border-radius: 0.45rem;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+        user-select: none;
+    }
+    .broadcast-recipient-item:hover {
+        background-color: #f8f9fa;
+    }
+    .broadcast-recipient-item.is-selected {
+        border-color: #34c38f;
+        background-color: rgba(52, 195, 143, 0.07);
+    }
+    .broadcast-queue-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.45rem 0.7rem;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        border-radius: 0.4rem;
+        font-size: 12.5px;
+        cursor: pointer;
+    }
+    .broadcast-queue-item.is-current {
+        border-color: #5b73e8;
+        background-color: rgba(91, 115, 232, 0.08);
+    }
+    .broadcast-queue-item.is-done {
+        background-color: rgba(52, 195, 143, 0.07);
+        border-color: rgba(52, 195, 143, 0.35);
+    }
 </style>
 @endsection
 
@@ -329,6 +366,12 @@
                                                        aria-label="{{ $promo->is_active ? 'Nonaktifkan promo ' . $promo->name : 'Aktifkan promo ' . $promo->name }}">
                                             </div>
                                             <button type="button"
+                                                    class="btn btn-sm btn-outline-success py-0 px-2"
+                                                    onclick="openBroadcastModal({{ $promo->id }})"
+                                                    title="Kirim Promo ke Banyak Nomor">
+                                                <i class="uil-message"></i>
+                                            </button>
+                                            <button type="button"
                                                     class="btn btn-sm btn-outline-primary py-0 px-2"
                                                     onclick="editPromo({{ $promo->id }})"
                                                     title="Edit Promo">
@@ -516,6 +559,154 @@
             </div>
         </div>
     </div>
+    {{-- MODAL POPUP KIRIM 1 PROMO KE BANYAK NOMOR --}}
+    <div class="modal fade" id="broadcastPromoModal" tabindex="-1" aria-labelledby="broadcastPromoModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span id="broadcastPromoBadge"
+                              class="d-inline-flex align-items-center justify-content-center rounded flex-shrink-0"
+                              style="width: 30px; height: 30px; background-color: #34c38f; color: #fff;">
+                            <i class="uil uil-whatsapp font-size-16"></i>
+                        </span>
+                        <div style="min-width: 0;">
+                            <h5 class="modal-title mb-0 text-truncate" id="broadcastPromoModalLabel">Kirim Promo ke Banyak Nomor</h5>
+                            <div class="text-muted font-size-12 text-truncate" id="broadcastPromoSubtitle"></div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                {{-- STEP 1: PILIH NOMOR TUJUAN --}}
+                <div class="modal-body" id="broadcastStepSelect">
+                    <div class="row g-2 align-items-end mb-2">
+                        <div class="col-md-5">
+                            <label class="form-label font-size-12 fw-semibold mb-1">Cari Nama / Nomor HP</label>
+                            <input type="search"
+                                   id="broadcastSearchInput"
+                                   class="form-control form-control-sm"
+                                   placeholder="Ketik nama atau no. HP..."
+                                   oninput="renderBroadcastRecipientList()">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label font-size-12 fw-semibold mb-1">Dari Tanggal</label>
+                            <input type="date"
+                                   id="broadcastStartDate"
+                                   class="form-control form-control-sm"
+                                   onchange="renderBroadcastRecipientList()">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label font-size-12 fw-semibold mb-1">Sampai Tanggal</label>
+                            <input type="date"
+                                   id="broadcastEndDate"
+                                   class="form-control form-control-sm"
+                                   onchange="renderBroadcastRecipientList()">
+                        </div>
+                        <div class="col-md-1 d-grid">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary"
+                                    title="Reset Filter"
+                                    onclick="resetBroadcastFilters()">
+                                <i class="uil-redo"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 py-1 border-bottom">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input"
+                                   type="checkbox"
+                                   id="broadcastOnlyUnsentCheck"
+                                   onchange="renderBroadcastRecipientList()">
+                            <label class="form-check-label font-size-12" for="broadcastOnlyUnsentCheck">
+                                Hanya yang belum terkirim promo ini
+                            </label>
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 font-size-12" onclick="selectVisibleBroadcastRecipients()">
+                                Pilih Semua (Tampil)
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 font-size-12" onclick="clearBroadcastSelections()">
+                                Reset Pilihan
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="broadcastRecipientsLoading" class="text-center text-muted py-4 d-none">
+                        <div class="spinner-border spinner-border-sm text-primary me-1" role="status"></div>
+                        Memuat daftar nomor pelanggan...
+                    </div>
+
+                    <div id="broadcastRecipientsList" class="d-flex flex-column gap-2" style="max-height: 360px; overflow-y: auto;"></div>
+                </div>
+
+                {{-- STEP 2: ANTRIAN PENGIRIMAN CEPAT --}}
+                <div class="modal-body d-none" id="broadcastStepSend">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="fw-semibold font-size-13">Progres Pengiriman</span>
+                        <span class="text-muted font-size-12" id="broadcastProgressText">0 / 0 terkirim</span>
+                    </div>
+                    <div class="progress mb-3" style="height: 8px;">
+                        <div id="broadcastProgressBar" class="progress-bar bg-success" role="progressbar" style="width: 0%;"></div>
+                    </div>
+
+                    <div id="broadcastCurrentCard" class="p-3 rounded border bg-light mb-3">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <div>
+                                <div class="text-muted font-size-11 text-uppercase">Tujuan Saat Ini</div>
+                                <div class="fw-semibold font-size-15" id="broadcastCurrentCustomerName">-</div>
+                                <div class="text-muted font-size-12" id="broadcastCurrentCustomerPhone">-</div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-success" id="btnBroadcastSendNext" onclick="sendCurrentBroadcastRecipient()">
+                                    <i class="uil uil-whatsapp me-1"></i>Kirim WA &amp; Lanjut
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="btnBroadcastSkip" onclick="skipCurrentBroadcastRecipient()">
+                                    Lewati
+                                </button>
+                            </div>
+                        </div>
+                        <div id="broadcastCurrentPreview" class="wa-preview-box" style="max-height: 150px; overflow-y: auto;"></div>
+                    </div>
+
+                    <div id="broadcastDoneAlert" class="alert alert-success d-none mb-3">
+                        <i class="mdi mdi-check-all me-1"></i>
+                        Semua nomor terpilih dalam antrian sudah selesai diproses!
+                    </div>
+
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="fw-semibold font-size-12 text-muted">Daftar Antrian Terpilih</span>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-success py-0 px-2 font-size-12"
+                                id="btnBroadcastOpenAll"
+                                onclick="openAllRemainingBroadcastTabs()"
+                                title="Membuka tab WhatsApp untuk seluruh nomor yang tersisa sekaligus (pastikan popup browser diizinkan)">
+                            <i class="uil uil-external-link-alt me-1"></i>Buka Semua Sekaligus
+                        </button>
+                    </div>
+                    <div id="broadcastQueueList" class="d-flex flex-column gap-1" style="max-height: 200px; overflow-y: auto;"></div>
+                </div>
+
+                <div class="modal-footer justify-content-between" id="broadcastFooterSelect">
+                    <span class="text-muted font-size-12" id="broadcastSelectedCountText">0 nomor dipilih</span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Tutup</button>
+                        <button type="button" class="btn btn-success" id="btnBroadcastStartQueue" onclick="startBroadcastQueue()" disabled>
+                            <i class="uil uil-whatsapp me-1"></i>Mulai Kirim (<span id="broadcastStartCount">0</span>)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="modal-footer justify-content-between d-none" id="broadcastFooterSend">
+                    <button type="button" class="btn btn-outline-secondary" onclick="backToBroadcastSelect()">
+                        <i class="uil-arrow-left me-1"></i>Kembali Pilih Nomor
+                    </button>
+                    <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Selesai</button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @section('script')
@@ -533,6 +724,7 @@
 @endphp
 <script>
     const LOG_SHARE_URL = @json(route('promos.log-share'));
+    const RECIPIENTS_URL_TEMPLATE = @json(route('promos.recipients', ['promo' => '__ID__']));
     const CSRF_TOKEN = @json(csrf_token());
     const DEFAULT_PROMO_COLOR = @json(\App\Models\Promo::DEFAULT_COLOR);
     const MAX_ACTIVE_PROMOS = @json(\App\Models\Promo::MAX_ACTIVE_PROMOS);
@@ -769,6 +961,455 @@
         nameInput.focus();
     }
 
+    // =========================================================================
+    // KIRIM 1 PROMO KE BANYAK NOMOR TERPILIH (BROADCAST)
+    // =========================================================================
+    const broadcastState = {
+        promo: null,
+        allRecipients: [],
+        filteredRecipients: [],
+        selectedIds: new Set(),
+        queue: [],
+        currentIndex: 0,
+    };
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function markTableShareSent(transactionId, promoId, sharedAt) {
+        const btn = document.querySelector(
+            '.js-wa-share-btn[data-transaction-id="' + transactionId + '"][data-promo-id="' + promoId + '"]'
+        );
+        if (btn) {
+            const promoName = btn.dataset.promoName || '';
+            btn.classList.add('is-sent');
+            if (!btn.querySelector('.js-sent-icon')) {
+                const badge = document.createElement('span');
+                badge.className = 'wa-sent-badge js-sent-icon';
+                badge.innerHTML = '<i class="uil uil-check"></i>';
+                btn.appendChild(badge);
+            }
+            const newTitle = 'Promo: ' + promoName + ' (Terkirim ' + sharedAt + ')';
+            btn.setAttribute('title', newTitle);
+            btn.setAttribute('data-bs-original-title', newTitle);
+            if (window.bootstrap && bootstrap.Tooltip) {
+                const tip = bootstrap.Tooltip.getInstance(btn);
+                if (tip) {
+                    tip.setContent ? tip.setContent({ '.tooltip-inner': newTitle }) : tip.dispose();
+                    bootstrap.Tooltip.getOrCreateInstance(btn);
+                }
+            }
+        }
+
+        const countEl = document.querySelector('.js-promo-share-count[data-promo-id="' + promoId + '"]');
+        if (countEl) {
+            countEl.textContent = String((parseInt(countEl.textContent, 10) || 0) + 1);
+        }
+    }
+
+    function buildRecipientWaUrl(promo, recipient) {
+        const msg = buildPromoMessage(promo.name, promo.content, {
+            customerName: recipient.customer_name,
+            productName: recipient.product_name,
+            packetName: recipient.packet_name,
+            trxDate: recipient.trx_date,
+            receiptCode: recipient.receipt_code,
+        });
+        return 'https://api.whatsapp.com/send?phone=' + encodeURIComponent(recipient.phone_normalized)
+            + '&text=' + encodeURIComponent(msg);
+    }
+
+    function showBroadcastStep(step) {
+        const isSelect = step === 'select';
+        document.getElementById('broadcastStepSelect')?.classList.toggle('d-none', !isSelect);
+        document.getElementById('broadcastFooterSelect')?.classList.toggle('d-none', !isSelect);
+        document.getElementById('broadcastStepSend')?.classList.toggle('d-none', isSelect);
+        document.getElementById('broadcastFooterSend')?.classList.toggle('d-none', isSelect);
+    }
+
+    function updateBroadcastSelectionCounter() {
+        const count = broadcastState.selectedIds.size;
+        const total = broadcastState.allRecipients.length;
+        const textEl = document.getElementById('broadcastSelectedCountText');
+        const startCountEl = document.getElementById('broadcastStartCount');
+        const startBtn = document.getElementById('btnBroadcastStartQueue');
+
+        if (textEl) {
+            textEl.textContent = count + ' nomor dipilih dari ' + total + ' pelanggan';
+        }
+        if (startCountEl) {
+            startCountEl.textContent = String(count);
+        }
+        if (startBtn) {
+            startBtn.disabled = count === 0;
+        }
+    }
+
+    function resetBroadcastFilters() {
+        const searchEl = document.getElementById('broadcastSearchInput');
+        const startEl = document.getElementById('broadcastStartDate');
+        const endEl = document.getElementById('broadcastEndDate');
+        const unsentEl = document.getElementById('broadcastOnlyUnsentCheck');
+        if (searchEl) searchEl.value = '';
+        if (startEl) startEl.value = '';
+        if (endEl) endEl.value = '';
+        if (unsentEl) unsentEl.checked = false;
+        renderBroadcastRecipientList();
+    }
+
+    function renderBroadcastRecipientList() {
+        const listEl = document.getElementById('broadcastRecipientsList');
+        if (!listEl) return;
+
+        const keyword = (document.getElementById('broadcastSearchInput')?.value || '').trim().toLowerCase();
+        const startDate = document.getElementById('broadcastStartDate')?.value || '';
+        const endDate = document.getElementById('broadcastEndDate')?.value || '';
+        const onlyUnsent = Boolean(document.getElementById('broadcastOnlyUnsentCheck')?.checked);
+
+        const filtered = broadcastState.allRecipients.filter((r) => {
+            if (onlyUnsent && r.sent_at) return false;
+            if (startDate && r.trx_date_iso && r.trx_date_iso < startDate) return false;
+            if (endDate && r.trx_date_iso && r.trx_date_iso > endDate) return false;
+            if (keyword) {
+                const hay = (r.customer_name + ' ' + r.phone_display + ' ' + r.phone_normalized).toLowerCase();
+                if (!hay.includes(keyword)) return false;
+            }
+            return true;
+        });
+
+        broadcastState.filteredRecipients = filtered;
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = '<div class="text-center text-muted py-4 font-size-13">Tidak ada nomor pelanggan yang cocok dengan filter.</div>';
+            updateBroadcastSelectionCounter();
+            return;
+        }
+
+        listEl.innerHTML = filtered.map((r) => {
+            const isChecked = broadcastState.selectedIds.has(r.transaction_id);
+            const statusBadge = r.sent_at
+                ? '<span class="badge bg-soft-success text-success font-size-11 flex-shrink-0"><i class="uil uil-check me-1"></i>Terkirim ' + escapeHtml(r.sent_at) + '</span>'
+                : '<span class="badge bg-soft-secondary text-secondary font-size-11 flex-shrink-0">Belum dikirim</span>';
+
+            return `
+                <label class="broadcast-recipient-item mb-0 ${isChecked ? 'is-selected' : ''}" data-tx-id="${r.transaction_id}">
+                    <input type="checkbox"
+                           class="form-check-input mt-0 flex-shrink-0"
+                           value="${r.transaction_id}"
+                           ${isChecked ? 'checked' : ''}
+                           onchange="toggleBroadcastRecipient(${r.transaction_id}, this.checked, this)">
+                    <div class="flex-grow-1" style="min-width: 0;">
+                        <div class="fw-semibold font-size-13 text-truncate">${escapeHtml(r.customer_name)}</div>
+                        <div class="text-muted font-size-12">
+                            <i class="bx bx-phone me-1"></i>${escapeHtml(r.phone_display)}
+                            &middot; ${escapeHtml(r.trx_date)}
+                        </div>
+                    </div>
+                    ${statusBadge}
+                </label>
+            `;
+        }).join('');
+
+        updateBroadcastSelectionCounter();
+    }
+
+    function toggleBroadcastRecipient(transactionId, checked, checkboxEl) {
+        if (checked) {
+            broadcastState.selectedIds.add(Number(transactionId));
+        } else {
+            broadcastState.selectedIds.delete(Number(transactionId));
+        }
+        const label = checkboxEl?.closest('.broadcast-recipient-item');
+        if (label) {
+            label.classList.toggle('is-selected', checked);
+        }
+        updateBroadcastSelectionCounter();
+    }
+
+    function selectVisibleBroadcastRecipients() {
+        broadcastState.filteredRecipients.forEach((r) => {
+            broadcastState.selectedIds.add(Number(r.transaction_id));
+        });
+        renderBroadcastRecipientList();
+    }
+
+    function clearBroadcastSelections() {
+        broadcastState.selectedIds.clear();
+        renderBroadcastRecipientList();
+    }
+
+    function openBroadcastModal(promoId) {
+        const promo = PROMOS_BY_ID[String(promoId)] || PROMOS_BY_ID[promoId];
+        if (!promo) return;
+
+        broadcastState.promo = promo;
+        broadcastState.allRecipients = [];
+        broadcastState.filteredRecipients = [];
+        broadcastState.selectedIds.clear();
+        broadcastState.queue = [];
+        broadcastState.currentIndex = 0;
+
+        const badgeEl = document.getElementById('broadcastPromoBadge');
+        const titleEl = document.getElementById('broadcastPromoModalLabel');
+        const subEl = document.getElementById('broadcastPromoSubtitle');
+        const listEl = document.getElementById('broadcastRecipientsList');
+        const loadingEl = document.getElementById('broadcastRecipientsLoading');
+
+        if (badgeEl) badgeEl.style.backgroundColor = promo.color || DEFAULT_PROMO_COLOR;
+        if (titleEl) titleEl.textContent = 'Kirim: ' + promo.name;
+        if (subEl) subEl.textContent = 'Pilih nomor pelanggan yang ingin dikirimi promo ini';
+        if (listEl) listEl.innerHTML = '';
+        if (loadingEl) loadingEl.classList.remove('d-none');
+
+        resetBroadcastFilters();
+        showBroadcastStep('select');
+        updateBroadcastSelectionCounter();
+
+        const modalEl = document.getElementById('broadcastPromoModal');
+        if (modalEl && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+
+        const url = RECIPIENTS_URL_TEMPLATE.replace('__ID__', promo.id);
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then((res) => {
+                if (!res.ok) throw new Error('Failed to load recipients');
+                return res.json();
+            })
+            .then((data) => {
+                broadcastState.allRecipients = Array.isArray(data.recipients) ? data.recipients : [];
+                if (loadingEl) loadingEl.classList.add('d-none');
+                renderBroadcastRecipientList();
+            })
+            .catch(() => {
+                if (loadingEl) loadingEl.classList.add('d-none');
+                if (listEl) {
+                    listEl.innerHTML = '<div class="text-center text-danger py-4 font-size-13">Gagal memuat daftar nomor pelanggan. Silakan coba lagi.</div>';
+                }
+            });
+    }
+
+    function startBroadcastQueue() {
+        if (!broadcastState.promo || broadcastState.selectedIds.size === 0) return;
+
+        broadcastState.queue = broadcastState.allRecipients
+            .filter((r) => broadcastState.selectedIds.has(Number(r.transaction_id)))
+            .map((r) => ({
+                recipient: r,
+                status: 'pending', // 'pending' | 'sent' | 'skipped'
+            }));
+
+        broadcastState.currentIndex = 0;
+        showBroadcastStep('send');
+        renderBroadcastQueueView();
+    }
+
+    function backToBroadcastSelect() {
+        showBroadcastStep('select');
+        renderBroadcastRecipientList();
+    }
+
+    function findNextPendingIndex(fromIndex) {
+        for (let i = fromIndex; i < broadcastState.queue.length; i++) {
+            if (broadcastState.queue[i].status === 'pending') return i;
+        }
+        for (let i = 0; i < fromIndex; i++) {
+            if (broadcastState.queue[i].status === 'pending') return i;
+        }
+        return -1;
+    }
+
+    function jumpToBroadcastQueueIndex(idx) {
+        if (idx >= 0 && idx < broadcastState.queue.length) {
+            broadcastState.currentIndex = idx;
+            renderBroadcastQueueView();
+        }
+    }
+
+    function renderBroadcastQueueView() {
+        const total = broadcastState.queue.length;
+        const sentCount = broadcastState.queue.filter((item) => item.status === 'sent').length;
+        const pendingCount = broadcastState.queue.filter((item) => item.status === 'pending').length;
+        const pct = total > 0 ? Math.round((sentCount / total) * 100) : 0;
+
+        const progressText = document.getElementById('broadcastProgressText');
+        const progressBar = document.getElementById('broadcastProgressBar');
+        const currentCard = document.getElementById('broadcastCurrentCard');
+        const doneAlert = document.getElementById('broadcastDoneAlert');
+        const openAllBtn = document.getElementById('btnBroadcastOpenAll');
+
+        if (progressText) progressText.textContent = sentCount + ' / ' + total + ' terkirim';
+        if (progressBar) progressBar.style.width = pct + '%';
+        if (openAllBtn) openAllBtn.disabled = pendingCount === 0;
+
+        const currentItem = broadcastState.queue[broadcastState.currentIndex];
+        const allDone = pendingCount === 0;
+
+        if (doneAlert) doneAlert.classList.toggle('d-none', !allDone);
+        if (currentCard) {
+            if (!currentItem) {
+                currentCard.classList.add('d-none');
+            } else {
+                currentCard.classList.remove('d-none');
+                const r = currentItem.recipient;
+                document.getElementById('broadcastCurrentCustomerName').textContent = r.customer_name;
+                document.getElementById('broadcastCurrentCustomerPhone').textContent = r.phone_display + ' · ' + r.trx_date;
+                document.getElementById('broadcastCurrentPreview').textContent = buildPromoMessage(
+                    broadcastState.promo.name,
+                    broadcastState.promo.content,
+                    {
+                        customerName: r.customer_name,
+                        productName: r.product_name,
+                        packetName: r.packet_name,
+                        trxDate: r.trx_date,
+                        receiptCode: r.receipt_code,
+                    }
+                );
+                const sendBtn = document.getElementById('btnBroadcastSendNext');
+                if (sendBtn) {
+                    const label = currentItem.status === 'sent'
+                        ? 'Kirim Ulang ke ' + r.customer_name
+                        : 'Kirim WA (' + (broadcastState.currentIndex + 1) + '/' + total + ') & Lanjut';
+                    sendBtn.innerHTML = '<i class="uil uil-whatsapp me-1"></i>' + escapeHtml(label);
+                }
+            }
+        }
+
+        const queueListEl = document.getElementById('broadcastQueueList');
+        if (queueListEl) {
+            queueListEl.innerHTML = broadcastState.queue.map((item, idx) => {
+                const isCurrent = idx === broadcastState.currentIndex;
+                let badge = '<span class="badge bg-soft-secondary text-secondary font-size-11">Menunggu</span>';
+                if (item.status === 'sent') {
+                    badge = '<span class="badge bg-success font-size-11"><i class="uil uil-check me-1"></i>Terkirim</span>';
+                } else if (item.status === 'skipped') {
+                    badge = '<span class="badge bg-soft-warning text-warning font-size-11">Dilewati</span>';
+                }
+
+                return `
+                    <div class="broadcast-queue-item ${isCurrent ? 'is-current' : ''} ${item.status === 'sent' ? 'is-done' : ''}"
+                         onclick="jumpToBroadcastQueueIndex(${idx})">
+                        <div class="text-truncate">
+                            <span class="text-muted me-1">#${idx + 1}</span>
+                            <span class="fw-semibold">${escapeHtml(item.recipient.customer_name)}</span>
+                            <span class="text-muted ms-1">(${escapeHtml(item.recipient.phone_display)})</span>
+                        </div>
+                        <div class="flex-shrink-0">${badge}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    function sendCurrentBroadcastRecipient() {
+        const item = broadcastState.queue[broadcastState.currentIndex];
+        if (!item || !broadcastState.promo) return;
+
+        const r = item.recipient;
+        const promo = broadcastState.promo;
+        const waUrl = buildRecipientWaUrl(promo, r);
+        window.open(waUrl, '_blank', 'noopener');
+
+        item.status = 'sent';
+
+        fetch(LOG_SHARE_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                promo_id: promo.id,
+                transaction_id: r.transaction_id,
+            }),
+        })
+        .then((res) => res.json())
+        .then((data) => {
+            if (data && data.success) {
+                r.sent_at = data.shared_at;
+                markTableShareSent(r.transaction_id, promo.id, data.shared_at);
+            }
+        })
+        .catch(() => {});
+
+        const nextIdx = findNextPendingIndex(broadcastState.currentIndex + 1);
+        if (nextIdx !== -1) {
+            broadcastState.currentIndex = nextIdx;
+        }
+        renderBroadcastQueueView();
+    }
+
+    function skipCurrentBroadcastRecipient() {
+        const item = broadcastState.queue[broadcastState.currentIndex];
+        if (!item) return;
+
+        if (item.status === 'pending') {
+            item.status = 'skipped';
+        }
+        const nextIdx = findNextPendingIndex(broadcastState.currentIndex + 1);
+        if (nextIdx !== -1) {
+            broadcastState.currentIndex = nextIdx;
+        }
+        renderBroadcastQueueView();
+    }
+
+    function openAllRemainingBroadcastTabs() {
+        const promo = broadcastState.promo;
+        if (!promo) return;
+
+        const pendingItems = broadcastState.queue.filter((item) => item.status === 'pending');
+        if (pendingItems.length === 0) return;
+
+        if (pendingItems.length > 5) {
+            const ok = confirm('Akan membuka ' + pendingItems.length + ' tab WhatsApp sekaligus. Pastikan pop-up browser diizinkan untuk situs ini. Lanjutkan?');
+            if (!ok) return;
+        }
+
+        const txIds = [];
+        pendingItems.forEach((item, index) => {
+            const r = item.recipient;
+            item.status = 'sent';
+            txIds.push(r.transaction_id);
+
+            const waUrl = buildRecipientWaUrl(promo, r);
+            setTimeout(() => {
+                window.open(waUrl, '_blank', 'noopener');
+            }, index * 250);
+        });
+
+        fetch(LOG_SHARE_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                promo_id: promo.id,
+                transaction_ids: txIds,
+            }),
+        })
+        .then((res) => res.json())
+        .then((data) => {
+            if (data && data.success) {
+                pendingItems.forEach((item) => {
+                    item.recipient.sent_at = data.shared_at;
+                    markTableShareSent(item.recipient.transaction_id, promo.id, data.shared_at);
+                });
+            }
+        })
+        .catch(() => {});
+
+        renderBroadcastQueueView();
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         const nameInput = document.getElementById('promoNameInput');
         const contentInput = document.getElementById('promoContentInput');
@@ -788,9 +1429,7 @@
         document.querySelectorAll('.js-wa-share-btn').forEach((btn) => {
             btn.addEventListener('click', function () {
                 const promoId = this.dataset.promoId;
-                const promoName = this.dataset.promoName || '';
                 const transactionId = this.dataset.transactionId;
-                const clickedBtn = this;
 
                 if (promoId && transactionId) {
                     fetch(LOG_SHARE_URL, {
@@ -808,27 +1447,7 @@
                     .then((r) => r.json())
                     .then((res) => {
                         if (res && res.success) {
-                            clickedBtn.classList.add('is-sent');
-                            if (!clickedBtn.querySelector('.js-sent-icon')) {
-                                const badge = document.createElement('span');
-                                badge.className = 'wa-sent-badge js-sent-icon';
-                                badge.innerHTML = '<i class="uil uil-check"></i>';
-                                clickedBtn.appendChild(badge);
-                            }
-                            const newTitle = 'Promo: ' + promoName + ' (Terkirim ' + res.shared_at + ')';
-                            clickedBtn.setAttribute('title', newTitle);
-                            clickedBtn.setAttribute('data-bs-original-title', newTitle);
-                            if (window.bootstrap && bootstrap.Tooltip) {
-                                const tip = bootstrap.Tooltip.getInstance(clickedBtn);
-                                if (tip) {
-                                    tip.setContent ? tip.setContent({ '.tooltip-inner': newTitle }) : tip.dispose();
-                                    bootstrap.Tooltip.getOrCreateInstance(clickedBtn);
-                                }
-                            }
-                            const countEl = document.querySelector('.js-promo-share-count[data-promo-id="' + promoId + '"]');
-                            if (countEl) {
-                                countEl.textContent = String((parseInt(countEl.textContent, 10) || 0) + 1);
-                            }
+                            markTableShareSent(transactionId, promoId, res.shared_at);
                         }
                     })
                     .catch(() => {});

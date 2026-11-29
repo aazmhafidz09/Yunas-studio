@@ -264,11 +264,117 @@ class PromoController extends Controller
     }
 
     /**
-     * Record when an admin clicks the WhatsApp share button for a promo & transaction.
+     * Return deduplicated customer phone recipients for broadcasting a single promo.
+     */
+    public function recipients(Promo $promo)
+    {
+        $this->authorizeStaff();
+
+        $transactions = Transaksi::with(['packet.product'])
+            ->whereNotNull('phone_number')
+            ->where('phone_number', '!=', '')
+            ->orderByDesc('created_at')
+            ->orderByDesc('transaction_id')
+            ->get([
+                'transaction_id',
+                'customer_name',
+                'phone_number',
+                'packet_id',
+                'receipt_code',
+                'created_at',
+            ]);
+
+        $sentShares = PromoShare::where('promo_id', $promo->id)
+            ->orderByDesc('shared_at')
+            ->get(['transaction_id', 'phone_number', 'shared_at']);
+
+        $sentByPhone = [];
+        $sentByTrx = [];
+        foreach ($sentShares as $share) {
+            $norm = Promo::normalizePhone($share->phone_number);
+            if ($norm && !isset($sentByPhone[$norm])) {
+                $sentByPhone[$norm] = $share->shared_at?->format('d M Y H:i');
+            }
+            if (!isset($sentByTrx[$share->transaction_id])) {
+                $sentByTrx[$share->transaction_id] = $share->shared_at?->format('d M Y H:i');
+            }
+        }
+
+        $seenPhones = [];
+        $recipients = [];
+
+        foreach ($transactions as $trx) {
+            $normPhone = Promo::normalizePhone($trx->phone_number);
+            if (!$normPhone || isset($seenPhones[$normPhone])) {
+                continue;
+            }
+            $seenPhones[$normPhone] = true;
+
+            $sentAt = $sentByTrx[$trx->transaction_id] ?? $sentByPhone[$normPhone] ?? null;
+
+            $recipients[] = [
+                'transaction_id' => $trx->transaction_id,
+                'customer_name' => $trx->customer_name ?: 'Pelanggan',
+                'phone_display' => $trx->phone_number,
+                'phone_normalized' => $normPhone,
+                'product_name' => $trx->packet?->product?->name ?? '-',
+                'packet_name' => $trx->packet?->name ?? '-',
+                'trx_date' => $trx->created_at ? $trx->created_at->format('d M Y') : '-',
+                'trx_date_iso' => $trx->created_at ? $trx->created_at->toDateString() : '',
+                'receipt_code' => $trx->receipt_code ?? '-',
+                'sent_at' => $sentAt,
+            ];
+        }
+
+        return response()->json([
+            'promo' => [
+                'id' => $promo->id,
+                'name' => $promo->name,
+                'content' => $promo->content,
+                'color' => $promo->button_color,
+            ],
+            'recipients' => $recipients,
+        ]);
+    }
+
+    /**
+     * Record when an admin clicks the WhatsApp share button (single or broadcast) for a promo.
      */
     public function logShare(Request $request)
     {
         $this->authorizeStaff();
+
+        if ($request->has('transaction_ids')) {
+            $validated = $request->validate([
+                'promo_id' => 'required|exists:promos,id',
+                'transaction_ids' => 'required|array|min:1',
+                'transaction_ids.*' => 'integer|exists:transaksi,transaction_id',
+            ]);
+
+            $trxIds = array_values(array_unique(array_map('intval', $validated['transaction_ids'])));
+            $transactions = Transaksi::whereIn('transaction_id', $trxIds)->get()->keyBy('transaction_id');
+            $now = now();
+
+            foreach ($trxIds as $trxId) {
+                $trx = $transactions->get($trxId);
+                if (!$trx) {
+                    continue;
+                }
+                PromoShare::create([
+                    'promo_id' => $validated['promo_id'],
+                    'transaction_id' => $trx->transaction_id,
+                    'phone_number' => $trx->phone_number,
+                    'shared_by' => auth()->id(),
+                    'shared_at' => $now,
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'transaction_ids' => $trxIds,
+                'shared_at' => $now->format('d M Y H:i'),
+            ]);
+        }
 
         $validated = $request->validate([
             'promo_id' => 'required|exists:promos,id',

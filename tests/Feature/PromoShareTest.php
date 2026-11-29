@@ -357,4 +357,75 @@ class PromoShareTest extends TestCase
         $this->assertTrue($promo6->fresh()->is_active);
         $this->assertEquals(5, Promo::where('is_active', true)->count());
     }
+
+    public function test_broadcast_recipients_deduplicates_phones_and_logs_bulk_transaction_shares(): void
+    {
+        $admin = $this->makeUser(1, 'admin5');
+
+        $promo = Promo::create([
+            'name' => 'Promo Natal',
+            'content' => 'Halo {nama}, selamat Natal!',
+            'color' => '#f1b44c',
+            'is_active' => true,
+            'created_by' => $admin->id,
+        ]);
+
+        // Two transactions for the same phone number (0812... and 62812...) -> should deduplicate to latest
+        $t1Old = new Transaksi();
+        $t1Old->customer_name = 'Budi Lama';
+        $t1Old->phone_number = '081234567890';
+        $t1Old->receipt_code = 'INV/20260701/101';
+        $t1Old->created_at = Carbon::now()->subMonths(2);
+        $t1Old->save();
+
+        $t1New = new Transaksi();
+        $t1New->customer_name = 'Budi Baru';
+        $t1New->phone_number = '6281234567890';
+        $t1New->receipt_code = 'INV/20261128/102';
+        $t1New->created_at = Carbon::now()->subDay();
+        $t1New->save();
+
+        $t2 = new Transaksi();
+        $t2->customer_name = 'Citra';
+        $t2->phone_number = '085611112222';
+        $t2->receipt_code = 'INV/20261129/103';
+        $t2->save();
+
+        // Recipients endpoint returns 2 unique phone numbers (Budi Baru & Citra)
+        $res = $this->actingAs($admin)
+            ->getJson(route('promos.recipients', $promo->id))
+            ->assertStatus(200)
+            ->assertJsonPath('promo.id', $promo->id);
+
+        $recipients = $res->json('recipients');
+        $this->assertCount(2, $recipients);
+        $names = array_column($recipients, 'customer_name');
+        $this->assertContains('Budi Baru', $names);
+        $this->assertContains('Citra', $names);
+        $this->assertNotContains('Budi Lama', $names);
+
+        // Bulk log share for both selected transactions
+        $this->actingAs($admin)
+            ->postJson(route('promos.log-share'), [
+                'promo_id' => $promo->id,
+                'transaction_ids' => [$t1New->transaction_id, $t2->transaction_id],
+            ])
+            ->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'transaction_ids' => [$t1New->transaction_id, $t2->transaction_id],
+            ]);
+
+        $this->assertEquals(2, PromoShare::where('promo_id', $promo->id)->count());
+
+        // Reload recipients -> both now show non-null sent_at
+        $after = $this->actingAs($admin)
+            ->getJson(route('promos.recipients', $promo->id))
+            ->assertStatus(200)
+            ->json('recipients');
+
+        foreach ($after as $row) {
+            $this->assertNotNull($row['sent_at']);
+        }
+    }
 }
