@@ -242,7 +242,7 @@
         </div>
     
         <div class="col">
-    <div class="card mini-stats-wid">
+    <div class="card mini-stats-wid" role="button" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#todayPaymentsModal" title="Klik untuk lihat rincian pembayaran hari ini">
         <div class="card-body">
             <div class="d-flex">
                 <div class="flex-grow-1">
@@ -262,7 +262,7 @@
                     @if ($todayRevenueByMetode->isNotEmpty())
                         <p class="text-muted mb-0 font-size-12">
                             @foreach ($todayRevenueByMetode as $m)
-                                {{ ucwords($m->metode) }} Rp {{ number_format($m->total, 0, ',', '.') }}{{ !$loop->last ? ' ·' : '' }}
+                                {{ \App\Models\Pembayaran::metodeLabel($m->metode) }} Rp {{ number_format($m->total, 0, ',', '.') }}{{ !$loop->last ? ' ·' : '' }}
                             @endforeach
                         </p>
                     @endif
@@ -452,13 +452,8 @@
                                         'Selesai' => ['icon' => '✅', 'class' => 'bg-success-subtle text-success-emphasis']
                                     ];
 
-                                    $paymentTypes = [
-                                        'none' => 'None',
-                                        'Cash' => 'Cash',
-                                        'Transfer' => 'Transfer',
-                                        'QRIS' => 'QRIS',
-                                        'Xendit' => 'Xendit'
-                                    ];
+                                    // Satu sumber: App\Models\Pembayaran::PAYMENT_TYPES
+                                    $paymentTypes = ['none' => 'None'] + \App\Models\Pembayaran::PAYMENT_TYPES;
                                 @endphp
                                 @forelse($transactions as $transaksi)
                                     @php
@@ -497,6 +492,10 @@
                                                 @csrf @method('PUT')
                                                 <input type="hidden" name="field" value="payment_type">
                                                 <select name="value" class="form-select form-select-sm" onchange="this.form.submit()">
+                                                     @if (!array_key_exists($transaksi->payment_type, $paymentTypes))
+                                                         {{-- nilai lama di luar daftar baku: tampilkan apa adanya, tidak bisa dipilih ulang --}}
+                                                         <option value="{{ $transaksi->payment_type }}" selected disabled>{{ \App\Models\Pembayaran::metodeLabel($transaksi->payment_type) }}</option>
+                                                     @endif
                                                      @foreach ($paymentTypes as $val => $label)
                                                          <option value="{{ $val }}" {{ $transaksi->payment_type == $val ? 'selected' : '' }}>
                                                              {{ $label }}
@@ -1299,6 +1298,81 @@ document.addEventListener('DOMContentLoaded', function () {
         </div>
     </div>
 </div>
+{{-- RINCIAN PENDAPATAN HARI INI (dari tabel pembayaran, paid_at hari ini) --}}
+<div class="modal fade" id="todayPaymentsModal" tabindex="-1" aria-labelledby="todayPaymentsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="todayPaymentsModalLabel">
+                    Pendapatan Hari Ini <small class="text-muted">· {{ now()->translatedFormat('d M Y') }}</small>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                @php $jenisBadge = ['dp' => 'bg-info', 'pelunasan' => 'bg-primary', 'penuh' => 'bg-success']; @endphp
+                @if ($todayPaymentsList->isEmpty())
+                    <p class="text-muted text-center my-4">Belum ada pembayaran dengan tanggal bayar hari ini.</p>
+                @else
+                    <div class="table-responsive">
+                        <table class="table table-sm table-nowrap align-middle mb-2">
+                            <thead class="table-light">
+                                <tr><th>Jam</th><th>Pelanggan</th><th>Invoice</th><th>Jenis</th><th>Metode</th><th class="text-end">Nominal</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($todayPaymentsList as $p)
+                                    <tr>
+                                        <td>{{ $p->paid_at->format('H:i') }}</td>
+                                        <td>{{ $p->transaksi->customer_name ?? '-' }}</td>
+                                        <td class="font-size-12">{{ $p->transaksi->receipt_code ?? '-' }}</td>
+                                        <td><span class="badge {{ $jenisBadge[$p->jenis] ?? 'bg-secondary' }}">{{ ucfirst($p->jenis) }}</span></td>
+                                        <td>{{ \App\Models\Pembayaran::metodeLabel($p->metode) }}</td>
+                                        <td class="text-end">
+                                            Rp {{ number_format($p->amount, 0, ',', '.') }}
+                                            @if ($p->diinput_telat)
+                                                <span class="badge bg-warning-subtle text-warning-emphasis ms-1" title="Dicatat {{ $p->created_at->format('d M Y H:i') }}">diinput telat</span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                            <tfoot>
+                                <tr class="fw-bold"><td colspan="5">Total ({{ $todayPaymentsList->count() }} pembayaran)</td><td class="text-end">Rp {{ number_format($todayRevenue, 0, ',', '.') }}</td></tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                @endif
+
+                @if ($todayLateInputs->isNotEmpty())
+                    <h6 class="mt-3 mb-1">Diinput hari ini untuk tanggal lain <span class="badge bg-warning-subtle text-warning-emphasis">diinput telat</span></h6>
+                    <p class="text-muted font-size-12 mb-2">Tidak dihitung di total hari ini; masuk ke pendapatan pada tanggal bayarnya.</p>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-nowrap align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Tanggal Bayar</th><th>Pelanggan</th><th>Invoice</th><th>Jenis</th><th>Metode</th><th class="text-end">Nominal</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($todayLateInputs as $p)
+                                    <tr>
+                                        <td>{{ $p->paid_at->format('d M Y, H:i') }}</td>
+                                        <td>{{ $p->transaksi->customer_name ?? '-' }}</td>
+                                        <td class="font-size-12">{{ $p->transaksi->receipt_code ?? '-' }}</td>
+                                        <td><span class="badge {{ $jenisBadge[$p->jenis] ?? 'bg-secondary' }}">{{ ucfirst($p->jenis) }}</span></td>
+                                        <td>{{ \App\Models\Pembayaran::metodeLabel($p->metode) }}</td>
+                                        <td class="text-end">Rp {{ number_format($p->amount, 0, ',', '.') }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 {{-- LUNASI BOOKING ONLINE: tautkan booking transaksi_gateway (DP/lunas via Xendit) ke transaksi kasir --}}
 <div class="modal fade" id="lunasiBookingModal" tabindex="-1" aria-labelledby="lunasiBookingModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
@@ -1337,8 +1411,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         <div class="mb-3">
                             <label for="lb-payment-type" class="form-label">Metode Pembayaran Pelunasan</label>
                             <select id="lb-payment-type" class="form-select">
-                                <option value="Cash">Cash</option>
-                                <option value="Transfer/Qris">Transfer/Qris</option>
+                                @foreach (\App\Models\Pembayaran::PAYMENT_TYPES as $val => $label)
+                                    <option value="{{ $val }}">{{ $label }}</option>
+                                @endforeach
                             </select>
                         </div>
                         <div class="mb-3">

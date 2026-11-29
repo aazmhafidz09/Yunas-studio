@@ -214,6 +214,19 @@ class TransaksiController extends Controller
             ->selectRaw('jenis, SUM(amount) total, COUNT(*) n')->get()->keyBy('jenis');
         $todayRevenueByMetode = (clone $todayPayments)->groupBy('metode')
             ->selectRaw('metode, SUM(amount) total, COUNT(*) n')->orderByDesc('total')->get();
+
+        // Rincian untuk modal kartu "Pendapatan Hari Ini".
+        $todayPaymentsList = (clone $todayPayments)
+            ->with('transaksi:transaction_id,customer_name,receipt_code')
+            ->orderBy('paid_at')->get();
+        // Diinput hari ini tapi tanggal bayarnya hari lain (tidak masuk total hari ini).
+        // Baris backfill dikecualikan karena semuanya dibuat saat migrasi data.
+        $todayLateInputs = Pembayaran::aktif()
+            ->where('source', '!=', Pembayaran::SOURCE_BACKFILL)
+            ->whereBetween('created_at', [Carbon::today(), Carbon::today()->endOfDay()])
+            ->where('paid_at', '<', Carbon::today())
+            ->with('transaksi:transaction_id,customer_name,receipt_code')
+            ->orderByDesc('paid_at')->get();
         
         // 5. Get List Data
         // Pembayaran aktif (tidak void) untuk kolom DP & Tanggal Lunas — eager load, tanpa N+1.
@@ -264,7 +277,8 @@ class TransaksiController extends Controller
             'totalProfit', 'totalOverallProfit', 
             'packetsForFilter', 'paymentStatuses', 'processStatuses',
             'filterLabel',
-            'todayRevenue', 'todayRevenueByJenis', 'todayRevenueByMetode'
+            'todayRevenue', 'todayRevenueByJenis', 'todayRevenueByMetode',
+            'todayPaymentsList', 'todayLateInputs'
         ));
     }
 
@@ -290,7 +304,7 @@ class TransaksiController extends Controller
             'additionals.*.price'    => ['required', 'numeric', 'min:0'],
             'discount'       => ['nullable', 'numeric', 'min:0'],
             'dp_amount'      => ['nullable', 'numeric', 'min:0', 'required_if:status,dp'],
-            'payment_type'   => ['nullable', 'string', 'in:Cash,Transfer/Qris'], 
+            'payment_type'   => ['nullable', 'string', Rule::in(array_keys(Pembayaran::PAYMENT_TYPES))],
             'note'           => ['nullable', 'string'],
             'url_images'     => ['nullable', 'string', 'url'],
             'url_photos_result' => ['nullable', 'string', 'url'],
@@ -434,7 +448,7 @@ class TransaksiController extends Controller
         $validated = $request->validate([
             'gateway_id'   => ['required', 'integer'],
             'pelunasan'    => ['nullable', 'numeric', 'min:0'],
-            'payment_type' => ['nullable', 'string', 'in:Cash,Transfer/Qris'],
+            'payment_type' => ['nullable', 'string', Rule::in(array_keys(Pembayaran::PAYMENT_TYPES))],
             'dp_paid_at'   => ['nullable', 'date'],
             'paid_at'      => ['nullable', 'date'],
         ]);
@@ -555,7 +569,7 @@ class TransaksiController extends Controller
             'additionals.*.price'    => ['required', 'numeric', 'min:0'],
             'discount'       => ['nullable', 'numeric', 'min:0'],
             'dp_amount'      => ['nullable', 'numeric', 'min:0', 'required_if:status,dp'],
-            'payment_type'   => ['nullable', 'string', 'in:Cash,Transfer/Qris'], 
+            'payment_type'   => ['nullable', 'string', Rule::in(array_keys(Pembayaran::PAYMENT_TYPES))],
             'note'           => ['nullable', 'string'],
             'url_images'     => ['nullable', 'string', 'url'],
             'url_photos_result' => ['nullable', 'string', 'url'],
@@ -692,7 +706,14 @@ class TransaksiController extends Controller
             return redirect()->back()->with('success', 'Link berhasil diperbarui.');
         }
 
-        $request->validate(['paid_at' => ['nullable', 'date']]);
+        $paymentTypeRule = Rule::in(array_merge(['none'], array_keys(Pembayaran::PAYMENT_TYPES)));
+        $request->validate([
+            'paid_at' => ['nullable', 'date'],
+            'payment_type' => ['nullable', $paymentTypeRule],
+        ]);
+        if ($field === 'payment_type') {
+            $request->validate(['value' => ['required', $paymentTypeRule]]);
+        }
 
         // Handle update status biasa
         DB::beginTransaction();

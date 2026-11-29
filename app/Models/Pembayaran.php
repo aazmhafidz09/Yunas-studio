@@ -21,6 +21,33 @@ class Pembayaran extends Model
     public const SOURCE_KASIR = 'kasir';
     public const SOURCE_GATEWAY = 'gateway';
 
+    /**
+     * Pilihan transaksi.payment_type untuk input manual (kasir/admin).
+     * Satu-satunya daftar yang dipakai validasi, dropdown, dan form.
+     */
+    public const PAYMENT_TYPES = [
+        'Cash' => 'Cash',
+        'Transfer/Qris' => 'Transfer/Qris',
+    ];
+
+    /** Nilai pembayaran.metode (selalu lowercase) => label tampilan. */
+    public const METODE_LABELS = [
+        'cash' => 'Cash',
+        'transfer/qris' => 'Transfer/Qris',
+        'xendit' => 'Xendit',
+        'unknown' => 'Tidak diketahui',
+    ];
+
+    /** Alias nilai lama/variasi payment_type -> metode baku. */
+    private const METODE_ALIASES = [
+        'cash' => 'cash',
+        'tunai' => 'cash',
+        'transfer/qris' => 'transfer/qris',
+        'transfer' => 'transfer/qris',
+        'qris' => 'transfer/qris',
+        'xendit' => 'xendit',
+    ];
+
     protected $fillable = [
         'transaksi_id',
         'amount',
@@ -55,12 +82,30 @@ class Pembayaran extends Model
 
     /**
      * Normalisasi transaksi.payment_type -> pembayaran.metode.
-     * 'Cash' -> 'cash', 'Transfer/Qris' -> 'transfer/qris', 'none'/kosong -> 'unknown'.
+     * 'Cash' -> 'cash', 'Transfer/Qris' | 'Transfer' | 'QRIS' -> 'transfer/qris', 'none'/kosong -> 'unknown'.
      */
     public static function metodeFromPaymentType(?string $paymentType): string
     {
         $value = strtolower(trim((string) $paymentType));
+        if ($value === '' || $value === 'none') {
+            return 'unknown';
+        }
 
-        return ($value === '' || $value === 'none') ? 'unknown' : mb_substr($value, 0, 30);
+        return self::METODE_ALIASES[$value] ?? mb_substr($value, 0, 30);
+    }
+
+    /** Label tampilan untuk metode (juga menerima nilai payment_type mentah). */
+    public static function metodeLabel(?string $metode): string
+    {
+        $key = self::metodeFromPaymentType($metode);
+
+        return self::METODE_LABELS[$key] ?? ucwords($key);
+    }
+
+    /** Pembayaran dicatat (created_at) di hari yang berbeda dengan tanggal bayarnya. */
+    public function getDiinputTelatAttribute(): bool
+    {
+        return $this->created_at && $this->paid_at
+            && $this->created_at->toDateString() !== $this->paid_at->toDateString();
     }
 }

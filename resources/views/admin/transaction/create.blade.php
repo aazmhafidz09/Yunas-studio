@@ -93,7 +93,7 @@
                                     <div class="mb-3">
                                         <label class="form-label d-block mb-2">Tipe Pembayaran</label>
                                         <div class="pt-2">
-                                            @foreach(['Cash', 'Transfer/Qris'] as $type)
+                                            @foreach(array_keys(\App\Models\Pembayaran::PAYMENT_TYPES) as $type)
                                                 <div class="form-check form-check-inline">
                                                     <input type="radio" id="payment_type_{{ $loop->iteration }}" name="payment_type" value="{{ $type }}" class="form-check-input payment-type-radio" {{ old('payment_type') == $type ? 'checked' : '' }}>
                                                     <label class="form-check-label" for="payment_type_{{ $loop->iteration }}">
