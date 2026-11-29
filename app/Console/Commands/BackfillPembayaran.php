@@ -18,7 +18,8 @@ class BackfillPembayaran extends Command
 {
     protected $signature = 'pembayaran:backfill
                             {--dry-run : Hanya laporan, tidak menulis (default)}
-                            {--execute : Benar-benar menulis ke tabel pembayaran}';
+                            {--execute : Benar-benar menulis ke tabel pembayaran}
+                            {--confirm-db= : Wajib di database selain yunas-coba: isi persis nama database aktif}';
 
     protected $description = 'Backfill tabel pembayaran dari transaksi lama (default dry-run)';
 
@@ -27,14 +28,21 @@ class BackfillPembayaran extends Command
 
     private array $anomalies = [];
 
+    /**
+     * Transaksi yang sudah punya pembayaran dari kasir/gateway (dibuat aplikasi setelah fitur aktif)
+     * TIDAK di-backfill — kalau di-backfill, uangnya tercatat dua kali.
+     */
+    private const SQL_HAS_LIVE_PAYMENT = "EXISTS (SELECT 1 FROM pembayaran lp WHERE lp.transaksi_id = transaksi.transaction_id AND lp.source <> 'backfill')";
+
     public function handle(): int
     {
         $execute = $this->option('execute') && !$this->option('dry-run');
         $db = DB::getDatabaseName();
 
         $this->info(($execute ? '*** EXECUTE ***' : '*** DRY-RUN (tidak menulis apa pun) ***') . "  database: {$db}");
-        if ($db !== 'yunas-coba') {
-            $this->error("Database bukan yunas-coba ({$db}). Berhenti.");
+        // Pengaman: di luar yunas-coba (mis. production) nama database harus dikonfirmasi eksplisit.
+        if ($db !== 'yunas-coba' && $this->option('confirm-db') !== $db) {
+            $this->error("Database aktif: {$db}. Jalankan ulang dengan --confirm-db={$db} jika memang database ini yang dimaksud. Berhenti.");
             return self::FAILURE;
         }
 
@@ -99,8 +107,15 @@ class BackfillPembayaran extends Command
         $plan = [];
         $skippedExisting = 0;
 
+        $liveCount = DB::table('transaksi')->whereIn('status', ['sudah dibayar', 'dp'])
+            ->whereRaw(self::SQL_HAS_LIVE_PAYMENT)->count();
+        if ($liveCount > 0) {
+            $this->line("Transaksi yang sudah punya pembayaran dari kasir/gateway & dilewati: {$liveCount}");
+        }
+
         $transaksis = DB::table('transaksi')
             ->whereIn('status', ['sudah dibayar', 'dp'])
+            ->whereRaw('NOT ' . self::SQL_HAS_LIVE_PAYMENT)
             ->orderBy('transaction_id')
             ->get(['transaction_id', 'receipt_code', 'status', 'total_price', 'dp_amount', 'payment_type', 'created_at', 'updated_at']);
 
@@ -359,7 +374,26 @@ class BackfillPembayaran extends Command
         $this->table(['jenis | sumber tanggal', 'baris'], array_map(fn ($k, $v) => [$k, $v], array_keys($notes), $notes));
 
         $this->line("Baris backfill yang sudah ada & dilewati (idempoten): {$skippedExisting}");
-        $this->line('Ekspektasi patokan: 194x2 + 695 + 6 = 1.083 baris, Rp608.860.000 (lihat anomali untuk selisih).');
+
+        // Ekspektasi dihitung dari data (rumus bagian 3 prompt tahap 1).
+        $e = DB::selectOne("
+            SELECT
+              SUM(status='sudah dibayar' AND dp_amount > 0 AND total_price - dp_amount > 0) AS lunas_dp,
+              SUM(status='sudah dibayar' AND dp_amount > 0 AND total_price - dp_amount <= 0) AS lunas_dp_tanpa_sisa,
+              SUM(status='sudah dibayar' AND (dp_amount IS NULL OR dp_amount <= 0) AND total_price > 0) AS lunas_penuh,
+              SUM(status='sudah dibayar' AND (dp_amount IS NULL OR dp_amount <= 0) AND total_price <= 0) AS lunas_nol,
+              SUM(status='dp' AND dp_amount > 0) AS dp_valid,
+              SUM(status='dp' AND (dp_amount IS NULL OR dp_amount <= 0)) AS dp_nol
+            FROM transaksi WHERE NOT " . self::SQL_HAS_LIVE_PAYMENT);
+        $expectedRows = 2 * (int) $e->lunas_dp + (int) $e->lunas_dp_tanpa_sisa + (int) $e->lunas_penuh + (int) $e->dp_valid;
+        $this->line(sprintf(
+            'Ekspektasi dari data (tanpa transaksi yang sudah punya pembayaran kasir/gateway): lunas+DP %d x2 + lunas+DP tanpa sisa %d + lunas penuh %d + dp valid %d = %d baris, %s '
+            . '(dilewati: lunas total 0 = %d, dp tanpa nominal = %d).',
+            $e->lunas_dp, $e->lunas_dp_tanpa_sisa, $e->lunas_penuh, $e->dp_valid, $expectedRows,
+            'total uang lihat VALIDASI', $e->lunas_nol, $e->dp_nol
+        ));
+        $this->line('Total baris backfill (baru + sudah ada): ' . (count($plan) + $skippedExisting)
+            . (count($plan) + $skippedExisting === $expectedRows ? '  [OK sesuai ekspektasi]' : '  [BEDA dari ekspektasi — periksa anomali]'));
     }
 
     private function anomaly(string $type, object $t, string $detail): void
