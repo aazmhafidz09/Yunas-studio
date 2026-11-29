@@ -1463,8 +1463,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
 <script>
 (function () {
-    const searchUrl = @json(route('transaksi.gateway.search'));
-    const linkUrl = @json(route('transaksi.gateway.link'));
+    // URL relatif: selalu ke host yang sama dengan halaman (tidak bergantung APP_URL).
+    const searchUrl = @json(route('transaksi.gateway.search', [], false));
+    const linkUrl = @json(route('transaksi.gateway.link', [], false));
     const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     const $ = (id) => document.getElementById(id);
     const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
@@ -1536,16 +1537,21 @@ document.addEventListener('DOMContentLoaded', function () {
         const seq = ++requestSeq;
         const q = $('lb-search').value.trim();
         $('lb-results').innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="bx bx-loader bx-spin"></i> Memuat...</td></tr>';
-        fetch(searchUrl + '?q=' + encodeURIComponent(q) + '&page=' + page, { headers: { 'Accept': 'application/json' } })
-            .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+        fetch(searchUrl + '?q=' + encodeURIComponent(q) + '&page=' + page, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        })
+            .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .then((j) => {
                 if (seq !== requestSeq) return; // abaikan respons lama (ketikan cepat)
                 results = j.data || [];
                 render(j.meta);
             })
-            .catch(() => {
+            .catch((err) => {
                 if (seq !== requestSeq) return;
-                $('lb-results').innerHTML = '<tr><td colspan="9" class="text-center text-danger py-4">Gagal memuat data.</td></tr>';
+                console.error('Lunasi Booking Online: gagal memuat daftar booking', err);
+                $('lb-results').innerHTML = `<tr><td colspan="9" class="text-center text-danger py-4">Gagal memuat data (${esc(err.message || 'error')}).
+                    <a href="#" class="ms-1" id="lb-retry">Coba lagi</a></td></tr>`;
             });
     }
 
@@ -1587,10 +1593,20 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     $('lb-back').addEventListener('click', reset);
     $('lunasiBookingModal').addEventListener('hidden.bs.modal', reset);
-    $('lunasiBookingModal').addEventListener('shown.bs.modal', () => {
-        // Selalu muat ulang saat dibuka agar booking yang baru ditautkan/masuk ikut ter-update.
+    // Muat daftar saat modal mulai dibuka (show) — dan juga langsung saat tombol diklik,
+    // sehingga tidak bergantung pada satu event Bootstrap saja. requestSeq mencegah render ganda.
+    let lastOpenLoad = 0;
+    const openLoad = () => {
+        if (Date.now() - lastOpenLoad < 500) return;
+        lastOpenLoad = Date.now();
+        reset();
         load(1);
-        $('lb-search').focus();
+    };
+    $('lunasiBookingModal').addEventListener('show.bs.modal', openLoad);
+    document.querySelectorAll('[data-bs-target="#lunasiBookingModal"]').forEach((btn) => btn.addEventListener('click', openLoad));
+    $('lunasiBookingModal').addEventListener('shown.bs.modal', () => $('lb-search').focus());
+    $('lb-results').addEventListener('click', (e) => {
+        if (e.target.id === 'lb-retry') { e.preventDefault(); load(currentPage); }
     });
 
     $('lb-submit').addEventListener('click', () => {
