@@ -738,6 +738,15 @@
     background: none; border: none; padding: 0 2px;
     color: var(--sc-blue, #0f3460); cursor: pointer; font-size: 15px; line-height: 1;
 }
+.sch-pop-book-btn {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    width: 100%; margin-top: 10px; padding: 9px 14px;
+    font-size: 12px; font-weight: 600; color: #fff;
+    background: linear-gradient(135deg, var(--sc-blue, #0f3460), var(--sc-navy, #1a1a2e));
+    border: none; border-radius: 10px; cursor: pointer;
+    transition: opacity .2s, transform .15s;
+}
+.sch-pop-book-btn:hover { opacity: .92; transform: translateY(-1px); }
 </style>
 
 
@@ -976,8 +985,8 @@ function renderSlotGrid(dateStr) {
                 btn.classList.add('rs-slot-selected');
             }
             btn.onclick = () => selectRsSlot(slot.time, dateStr);
-        } else if (slot.bookings && slot.bookings.length) {
-            // Slot terisi: klik untuk lihat detail siapa yang booking
+        } else if (slot.available || (slot.bookings && slot.bookings.length)) {
+            // Slot tersedia / terisi: klik untuk lihat detail & booking
             btn.disabled = false;
             btn.style.cursor = 'pointer';
             btn.onclick = (e) => {
@@ -1011,9 +1020,10 @@ function toggleSlotPopover(btn, slot, dateStr) {
     if (_popAnchor === btn) { closeSlotPopover(); return; }
     closeSlotPopover();
 
+    const bookings = slot.bookings || [];
     const studios = ['A', 'B'].map(key => {
         const label = 'Studio ' + key;
-        const b = slot.bookings.find(x => x.studio === key);
+        const b = bookings.find(x => x.studio === key);
         if (!b) {
             return `<div class="sch-pop-studio is-empty">
                         <div class="sch-pop-studio-label">${label}</div>
@@ -1054,15 +1064,35 @@ function toggleSlotPopover(btn, slot, dateStr) {
                 </div>`;
     }).join('');
 
+    const bookAction = slot.available
+        ? `<button type="button" class="sch-pop-book-btn">
+               <i class="mdi mdi-calendar-plus"></i> Booking Sekarang
+           </button>`
+        : '';
+
     const pop = document.createElement('div');
     pop.className = 'sch-pop';
     pop.innerHTML = `
         <div class="sch-pop-head">
             <span class="sch-pop-time">${escHtml(slot.time)}</span>
-            <span class="sch-pop-count">${Math.min(slot.bookings.length, slot.max)} / ${slot.max} terisi</span>
+            <span class="sch-pop-count">${Math.min(bookings.length, slot.max)} / ${slot.max} terisi</span>
         </div>
         <div class="sch-pop-date">${escHtml(formatDate(dateStr))}</div>
-        ${studios}`;
+        ${studios}
+        ${bookAction}`;
+
+    // Tombol Booking di dalam popover
+    const bookBtn = pop.querySelector('.sch-pop-book-btn');
+    if (bookBtn) {
+        bookBtn.onclick = (e) => {
+            e.stopPropagation();
+            closeSlotPopover();
+            const modalEl = document.getElementById('bookingModal');
+            if (modalEl && window.bootstrap && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+        };
+    }
 
     // Toggle tampil/sembunyi nominal DP
     pop.querySelectorAll('.sch-pop-eye').forEach(eye => {
