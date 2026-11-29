@@ -103,19 +103,6 @@ Perubahan dari versi sebelumnya:
                                 Nomor tidak valid. Gunakan format 08xxxxxxxxxx.
                             </div>
                         </div>
-
-                        <div class="col-12">
-                            <label class="bm-label" for="b_note">
-                                Catatan / Keterangan <span class="bm-optional">(opsional)</span>
-                            </label>
-                            <textarea class="bm-input bm-textarea" id="b_note" rows="3" maxlength="500"
-                                placeholder="Contoh: jumlah orang, tema/konsep foto, permintaan khusus, dll."
-                                oninput="bookingOnNoteInput()"></textarea>
-                            <div class="bm-note-meta">
-                                <small class="text-muted">Catatan akan dibaca oleh tim kami sebelum sesi foto.</small>
-                                <small class="text-muted" id="b_note_counter">0/500</small>
-                            </div>
-                        </div>
                     </div>
 
                     <div class="d-grid mt-4">
@@ -327,6 +314,19 @@ Perubahan dari versi sebelumnya:
                                 DP minimal Rp 50.000 dan tidak boleh melebihi total harga (paket + tambahan).
                             </div>
                             <small class="text-muted d-block mt-1" id="b-dp-remaining-hint"></small>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="bm-label" for="b_note">
+                                Catatan / Keterangan <span class="bm-optional">(opsional)</span>
+                            </label>
+                            <textarea class="bm-input bm-textarea" id="b_note" rows="3" maxlength="500"
+                                placeholder="Contoh: jumlah orang, tema/konsep foto, permintaan khusus, dll."
+                                oninput="bookingOnNoteInput()"></textarea>
+                            <div class="bm-note-meta">
+                                <small class="text-muted">Catatan akan dibaca oleh tim kami sebelum sesi foto.</small>
+                                <small class="text-muted" id="b_note_counter">0/500</small>
+                            </div>
                         </div>
 
                         <div class="col-12 d-none" id="booking-price-summary">
