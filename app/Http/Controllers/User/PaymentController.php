@@ -108,7 +108,7 @@ class PaymentController extends Controller
                 // untuk direview manual oleh admin (refund atau reschedule),
                 // bukan diproses otomatis.
                 if ($transaksi->status === 'gagal') {
-                    $conflict = Gateway::where('id', '!=', $transaksi->id)
+                    $conflict = Gateway::where('transaction_id', '!=', $transaksi->transaction_id)
                         ->where('session_date', $transaksi->session_date)
                         ->where('session_time', $transaksi->session_time)
                         ->whereNotIn('status', ['gagal'])
