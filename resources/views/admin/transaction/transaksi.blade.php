@@ -1466,7 +1466,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // URL relatif: selalu ke host yang sama dengan halaman (tidak bergantung APP_URL).
     const searchUrl = @json(route('transaksi.gateway.search', [], false));
     const linkUrl = @json(route('transaksi.gateway.link', [], false));
-    const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    // Layout master tidak punya <meta name="csrf-token">, jadi token diambil langsung dari server.
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
     const $ = (id) => document.getElementById(id);
     const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
