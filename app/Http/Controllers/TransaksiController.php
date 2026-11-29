@@ -1030,10 +1030,9 @@ class TransaksiController extends Controller
             ]);
         }
 
-        $income = $incomes->first();
-        $difference = (float) $transaksi->total_price - (float) $income->amount;
-
-        $income->update([
+        // Catatan: model Expense punya event `updated` yang otomatis menyesuaikan balance
+        // sebesar selisih amount (Expense::updateBalance). Jadi balance TIDAK diubah manual di sini.
+        $incomes->first()->update([
             'name' => $transaksi->receipt_code,
             'description' => "Billed To:\nName: {$transaksi->customer_name}\nPhone: {$transaksi->phone_number}\nInvoice Details:\nTransaction Date: "
                 . $transaksi->created_at->format('d-m-Y') . "\nBooking online: {$gateway->order_id}",
@@ -1042,11 +1041,6 @@ class TransaksiController extends Controller
             'remaining_amount' => 0,
             // expense_date sengaja tidak diubah: tanggal uang masuk via Xendit.
         ]);
-
-        if ($difference != 0 && ($balance = Balance::first())) {
-            $balance->amount += $difference;
-            $balance->save();
-        }
 
         return true;
     }
