@@ -26,23 +26,90 @@
         border-color: #5b73e8;
         background-color: rgba(91, 115, 232, 0.06);
     }
-    .placeholder-chip {
-        cursor: pointer;
-        user-select: none;
+    .promo-item-card.is-disabled {
+        opacity: 0.65;
+        background-color: #f8f9fa;
     }
-    .placeholder-chip:hover {
-        opacity: 0.85;
-    }
-    .wa-promo-btn {
-        position: relative;
-        width: 34px;
-        height: 34px;
+    .color-swatch-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2px solid transparent;
         padding: 0;
+        cursor: pointer;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+    }
+    .color-swatch-btn:hover {
+        transform: scale(1.1);
+    }
+    .color-swatch-btn.is-active {
+        box-shadow: 0 0 0 2px #fff, 0 0 0 4px #2b2e3b;
+        transform: scale(1.08);
+    }
+    .promo-color-picker {
+        width: 34px;
+        height: 28px;
+        padding: 2px;
+        cursor: pointer;
+    }
+    .btn.wa-promo-btn {
+        position: relative;
         display: inline-flex;
         align-items: center;
-        justify-content: center;
+        gap: 0.25rem;
+        height: 30px;
+        padding: 0 0.5rem;
+        max-width: 115px;
+        --bs-btn-bg: var(--wa-btn-color, #34c38f);
+        --bs-btn-border-color: var(--wa-btn-color, #34c38f);
+        --bs-btn-color: #fff;
+        --bs-btn-hover-bg: var(--wa-btn-color, #34c38f);
+        --bs-btn-hover-border-color: var(--wa-btn-color, #34c38f);
+        --bs-btn-hover-color: #fff;
+        --bs-btn-active-bg: var(--wa-btn-color, #34c38f);
+        --bs-btn-active-border-color: var(--wa-btn-color, #34c38f);
+        --bs-btn-active-color: #fff;
+        background-color: var(--wa-btn-color, #34c38f);
+        border-color: var(--wa-btn-color, #34c38f);
+        color: #fff;
+        transition: filter 0.15s ease, background-color 0.15s ease, color 0.15s ease;
     }
-    .wa-promo-btn .wa-sent-badge {
+    .btn.wa-promo-btn .wa-promo-label {
+        display: inline-block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11.5px;
+        font-weight: 500;
+        line-height: 1.2;
+    }
+    .btn.wa-promo-btn:hover,
+    .btn.wa-promo-btn:focus {
+        background-color: var(--wa-btn-color, #34c38f);
+        border-color: var(--wa-btn-color, #34c38f);
+        color: #fff;
+        filter: brightness(0.92);
+    }
+    .btn.wa-promo-btn.is-sent {
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: var(--wa-btn-color, #34c38f);
+        --bs-btn-color: var(--wa-btn-color, #34c38f);
+        --bs-btn-hover-bg: var(--wa-btn-color, #34c38f);
+        --bs-btn-hover-border-color: var(--wa-btn-color, #34c38f);
+        --bs-btn-hover-color: #fff;
+        background-color: transparent;
+        border-color: var(--wa-btn-color, #34c38f);
+        color: var(--wa-btn-color, #34c38f);
+    }
+    .btn.wa-promo-btn.is-sent:hover,
+    .btn.wa-promo-btn.is-sent:focus {
+        background-color: var(--wa-btn-color, #34c38f);
+        border-color: var(--wa-btn-color, #34c38f);
+        color: #fff;
+        filter: none;
+    }
+    .btn.wa-promo-btn .wa-sent-badge {
         position: absolute;
         top: -5px;
         right: -5px;
@@ -106,19 +173,18 @@
             <div class="card h-100">
                 <div class="card-body">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                        <div>
-                            <h4 class="card-title mb-1">
-                                <i class="uil-megaphone text-primary me-1"></i>
-                                <span id="promoFormHeading">Tambah Promo Baru</span>
-                            </h4>
-                            <p class="card-title-desc mb-0">
-                                Tambahkan satu atau lebih promo di sini. Setiap promo yang disimpan otomatis muncul sebagai tombol WhatsApp di kolom <strong>Bagikan WhatsApp</strong> pada tabel pelanggan.
-                            </p>
-                        </div>
+                        <h4 class="card-title mb-0">
+                            <i class="uil-megaphone text-primary me-1"></i>
+                            <span id="promoFormHeading">Tambah Promo Baru</span>
+                        </h4>
                         <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnCancelEdit" onclick="resetPromoForm()">
                             <i class="uil-times me-1"></i>Batal Edit
                         </button>
                     </div>
+
+                    @php
+                        $selectedPromoColor = \App\Models\Promo::normalizeColor(old('color', \App\Models\Promo::DEFAULT_COLOR));
+                    @endphp
 
                     <form method="POST"
                           id="promoForm"
@@ -140,7 +206,7 @@
                                    required>
                         </div>
 
-                        <div class="mb-2">
+                        <div class="mb-3">
                             <label for="promoContentInput" class="form-label fw-semibold">Isi Promo <span class="text-danger">*</span></label>
                             <textarea id="promoContentInput"
                                       name="content"
@@ -152,13 +218,36 @@
                         </div>
 
                         <div class="mb-3">
-                            <div class="font-size-12 text-muted mb-1">Sisipkan data transaksi otomatis (opsional):</div>
-                            <div class="d-flex flex-wrap gap-1">
-                                <span class="badge bg-soft-primary text-primary placeholder-chip px-2 py-1" onclick="insertPlaceholder('{nama}')">+ {nama}</span>
-                                <span class="badge bg-soft-primary text-primary placeholder-chip px-2 py-1" onclick="insertPlaceholder('{produk}')">+ {produk}</span>
-                                <span class="badge bg-soft-primary text-primary placeholder-chip px-2 py-1" onclick="insertPlaceholder('{paket}')">+ {paket}</span>
-                                <span class="badge bg-soft-primary text-primary placeholder-chip px-2 py-1" onclick="insertPlaceholder('{tanggal}')">+ {tanggal}</span>
-                                <span class="badge bg-soft-primary text-primary placeholder-chip px-2 py-1" onclick="insertPlaceholder('{nota}')">+ {nota}</span>
+                            <label for="promoColorInput" class="form-label fw-semibold">Warna Ikon WhatsApp</label>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span id="promoColorPreviewBtn"
+                                      class="btn btn-sm wa-promo-btn flex-shrink-0"
+                                      style="--wa-btn-color: {{ $selectedPromoColor }}; pointer-events: none;"
+                                      title="Preview Tombol WhatsApp">
+                                    <i class="uil uil-whatsapp font-size-16 flex-shrink-0"></i>
+                                    <span class="wa-promo-label" id="promoColorPreviewLabel">{{ old('name') ?: 'Preview Promo' }}</span>
+                                </span>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    @foreach(\App\Models\Promo::PRESET_COLORS as $hex => $label)
+                                        <button type="button"
+                                                class="color-swatch-btn js-color-swatch {{ strtolower($selectedPromoColor) === strtolower($hex) ? 'is-active' : '' }}"
+                                                style="background-color: {{ $hex }};"
+                                                data-color="{{ $hex }}"
+                                                title="{{ $label }}"
+                                                aria-label="Pilih warna {{ $label }}"
+                                                onclick="setPromoColor('{{ $hex }}')"></button>
+                                    @endforeach
+                                </div>
+                                <div class="d-flex align-items-center gap-1 ms-1">
+                                    <input type="color"
+                                           id="promoColorInput"
+                                           name="color"
+                                           class="form-control form-control-color promo-color-picker"
+                                           value="{{ $selectedPromoColor }}"
+                                           title="Pilih warna kustom"
+                                           oninput="setPromoColor(this.value)">
+                                    <span id="promoColorHexLabel" class="text-muted font-size-12 text-uppercase">{{ $selectedPromoColor }}</span>
+                                </div>
                             </div>
                         </div>
 
@@ -186,8 +275,13 @@
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex align-items-center justify-content-between mb-3">
                         <div>
-                            <h4 class="card-title mb-1">Promo Tersimpan ({{ $promos->count() }})</h4>
-                            <p class="card-title-desc mb-0">Semua promo di bawah otomatis tampil sebagai tombol WhatsApp di tabel pelanggan.</p>
+                            <h4 class="card-title mb-1">
+                                Promo Tersimpan ({{ $promos->count() }})
+                                <span class="badge bg-soft-primary text-primary ms-1 font-size-12">
+                                    <span id="activePromoCount">{{ $activePromos->count() }}</span>/{{ \App\Models\Promo::MAX_ACTIVE_PROMOS }} Aktif
+                                </span>
+                            </h4>
+                            <p class="card-title-desc mb-0">Maksimal {{ \App\Models\Promo::MAX_ACTIVE_PROMOS }} promo aktif yang tampil sebagai tombol WhatsApp di tabel pelanggan.</p>
                         </div>
                     </div>
 
@@ -200,11 +294,17 @@
                     @else
                         <div class="d-flex flex-column gap-2" style="max-height: 400px; overflow-y: auto;">
                             @foreach($promos as $promo)
-                                <div class="p-3 promo-item-card" data-promo-card-id="{{ $promo->id }}">
+                                @php $promoColor = $promo->button_color; @endphp
+                                <div class="p-3 promo-item-card {{ !$promo->is_active ? 'is-disabled' : '' }}" data-promo-card-id="{{ $promo->id }}">
                                     <div class="d-flex justify-content-between align-items-start gap-2">
                                         <div class="flex-grow-1" style="min-width: 0;">
-                                            <div class="fw-semibold text-truncate" title="{{ $promo->name }}">
-                                                <i class="uil uil-whatsapp text-success me-1"></i>{{ $promo->name }}
+                                            <div class="fw-semibold text-truncate d-flex align-items-center gap-2" title="{{ $promo->name }}">
+                                                <span class="d-inline-flex align-items-center justify-content-center rounded flex-shrink-0"
+                                                      style="width: 22px; height: 22px; background-color: {{ $promoColor }}; color: #fff;">
+                                                    <i class="uil uil-whatsapp font-size-13"></i>
+                                                </span>
+                                                <span class="text-truncate">{{ $promo->name }}</span>
+                                                <span class="badge bg-soft-secondary text-secondary font-size-11 flex-shrink-0 js-promo-disabled-badge {{ $promo->is_active ? 'd-none' : '' }}">Nonaktif</span>
                                             </div>
                                             <div class="text-muted font-size-12 mt-1" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
                                                 {{ $promo->content }}
@@ -214,10 +314,23 @@
                                                 &middot; {{ $promo->updated_at->format('d M Y H:i') }}
                                             </div>
                                         </div>
-                                        <div class="d-flex gap-1 flex-shrink-0">
+                                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                            <div class="form-check form-switch mb-0 me-1 d-inline-flex align-items-center"
+                                                 title="{{ $promo->is_active ? 'Nonaktifkan Promo' : 'Aktifkan Promo' }}">
+                                                <input class="form-check-input js-promo-toggle-switch"
+                                                       type="checkbox"
+                                                       role="switch"
+                                                       style="cursor: pointer;"
+                                                       data-promo-id="{{ $promo->id }}"
+                                                       data-promo-name="{{ $promo->name }}"
+                                                       data-toggle-url="{{ route('promos.toggle', $promo->id) }}"
+                                                       {{ $promo->is_active ? 'checked' : '' }}
+                                                       onchange="togglePromoStatus(this)"
+                                                       aria-label="{{ $promo->is_active ? 'Nonaktifkan promo ' . $promo->name : 'Aktifkan promo ' . $promo->name }}">
+                                            </div>
                                             <button type="button"
                                                     class="btn btn-sm btn-outline-primary py-0 px-2"
-                                                    onclick="editPromo({{ $promo->id }}, @json($promo->name), @json($promo->content))"
+                                                    onclick="editPromo({{ $promo->id }})"
                                                     title="Edit Promo">
                                                 <i class="uil-edit"></i>
                                             </button>
@@ -246,15 +359,8 @@
         <div class="col-12">
             <div class="card">
                 <div class="card-body">
-                    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
-                        <div>
-                            <h4 class="card-title mb-1">Data Pelanggan dari Transaksi (Termasuk Transaksi Sebelumnya)</h4>
-                            <p class="card-title-desc mb-0">
-                                Ditemukan <strong>{{ $totalMatchedTransactions }}</strong> transaksi
-                                (<strong>{{ $totalWithPhone }}</strong> memiliki nomor WhatsApp).
-                                Arahkan kursor ke ikon <span class="badge bg-success"><i class="uil uil-whatsapp"></i></span> untuk melihat nama promonya, lalu klik untuk langsung mengirim ke WhatsApp pelanggan.
-                            </p>
-                        </div>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <h4 class="card-title mb-0">Data Pelanggan dari Transaksi (Termasuk Transaksi Sebelumnya)</h4>
                         <div class="d-flex flex-wrap gap-1">
                             @php
                                 $baseFilterParams = request()->except(['start_date', 'end_date', 'page']);
@@ -278,74 +384,25 @@
                     {{-- FILTER DATA TRANSAKSI --}}
                     <form method="GET" action="{{ route('promos.index') }}" class="bg-light rounded p-3 mb-3">
                         <div class="row g-2 align-items-end">
-                            <div class="col-md-3">
-                                <label class="form-label font-size-12 fw-semibold mb-1">Cari Pelanggan / HP / Nota</label>
-                                <input type="search" name="search" value="{{ request('search') }}" class="form-control form-control-sm" placeholder="Nama, no. HP, atau no. nota">
+                            <div class="col-md-4">
+                                <label class="form-label font-size-12 fw-semibold mb-1">Cari Nama / Nomor HP</label>
+                                <input type="search" name="search" value="{{ request('search') }}" class="form-control form-control-sm" placeholder="Nama atau no. HP">
                             </div>
-                            <div class="col-6 col-md-2">
+                            <div class="col-6 col-md-3">
                                 <label class="form-label font-size-12 fw-semibold mb-1">Dari Tanggal</label>
                                 <input type="date" name="start_date" value="{{ request('start_date') }}" class="form-control form-control-sm">
                             </div>
-                            <div class="col-6 col-md-2">
+                            <div class="col-6 col-md-3">
                                 <label class="form-label font-size-12 fw-semibold mb-1">Sampai Tanggal</label>
                                 <input type="date" name="end_date" value="{{ request('end_date') }}" class="form-control form-control-sm">
                             </div>
-                            <div class="col-md-2">
-                                <label class="form-label font-size-12 fw-semibold mb-1">Produk / Paket</label>
-                                <select name="packet_id" class="form-select form-select-sm">
-                                    <option value="">Semua Paket</option>
-                                    @foreach($packetsForFilter as $productName => $packets)
-                                        <optgroup label="{{ $productName }}">
-                                            @foreach($packets as $packet)
-                                                <option value="{{ $packet->id }}" {{ (string) request('packet_id') === (string) $packet->id ? 'selected' : '' }}>
-                                                    {{ $packet->name }}
-                                                </option>
-                                            @endforeach
-                                        </optgroup>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div class="col-6 col-md-1">
-                                <label class="form-label font-size-12 fw-semibold mb-1">Per Hal</label>
-                                <select name="per_page" class="form-select form-select-sm">
-                                    @foreach($perPageOptions as $opt)
-                                        <option value="{{ $opt }}" {{ $perPage === $opt ? 'selected' : '' }}>{{ $opt }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div class="col-6 col-md-2 d-flex gap-1">
+                            <div class="col-md-2 d-flex gap-1">
                                 <button type="submit" class="btn btn-sm btn-primary w-100">
                                     <i class="uil-filter me-1"></i>Filter
                                 </button>
                                 <a href="{{ route('promos.index') }}" class="btn btn-sm btn-outline-secondary" title="Reset Filter">
                                     <i class="uil-redo"></i>
                                 </a>
-                            </div>
-                        </div>
-                        <div class="row g-2 align-items-center mt-2">
-                            <div class="col-6 col-md-3">
-                                <select name="payment_status" class="form-select form-select-sm">
-                                    <option value="">Semua Status Pembayaran</option>
-                                    @foreach($paymentStatuses as $ps)
-                                        <option value="{{ $ps }}" {{ request('payment_status') === $ps ? 'selected' : '' }}>{{ ucwords($ps) }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div class="col-6 col-md-3">
-                                <select name="process_status" class="form-select form-select-sm">
-                                    <option value="">Semua Status Pengerjaan</option>
-                                    @foreach($processStatuses as $prs)
-                                        <option value="{{ $prs }}" {{ request('process_status') === $prs ? 'selected' : '' }}>{{ $prs }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-check mb-0">
-                                    <input class="form-check-input" type="checkbox" name="unique_phone" value="1" id="uniquePhoneCheck" {{ request()->boolean('unique_phone') ? 'checked' : '' }} onchange="this.form.submit()">
-                                    <label class="form-check-label font-size-13" for="uniquePhoneCheck">
-                                        Gabungkan nomor HP yang sama (tampilkan 1 transaksi terbaru per pelanggan)
-                                    </label>
-                                </div>
                             </div>
                         </div>
                     </form>
@@ -357,19 +414,14 @@
                                 <tr>
                                     <th style="width: 50px;">No</th>
                                     <th>Pelanggan</th>
-                                    <th>Produk & Paket</th>
-                                    <th>Total Biaya</th>
                                     <th>Tanggal Transaksi</th>
-                                    <th>Status</th>
-                                    <th style="min-width: 150px;">Bagikan WhatsApp</th>
+                                    <th class="text-center" style="min-width: 220px;">Bagikan WhatsApp</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @forelse($transactions as $trx)
                                     @php
                                         $normalizedPhone = \App\Models\Promo::normalizePhone($trx->phone_number);
-                                        $productName = $trx->packet?->product?->name ?? '-';
-                                        $packetName = $trx->packet?->name ?? '-';
                                         $trxSharedPromos = $sharedMap[$trx->transaction_id] ?? [];
                                     @endphp
                                     <tr>
@@ -378,26 +430,12 @@
                                             <div class="fw-semibold">{{ $trx->customer_name }}</div>
                                             <div class="text-muted font-size-12">
                                                 <i class="bx bx-phone me-1"></i>{{ $trx->phone_number ?: '-' }}
-                                                <span class="ms-1 text-secondary">&middot; #{{ $trx->receipt_code }}</span>
                                             </div>
                                         </td>
-                                        <td>
-                                            <span class="fw-semibold">{{ $productName }}</span>
-                                            <div class="text-muted font-size-12">{{ $packetName }}</div>
-                                        </td>
-                                        <td class="fw-semibold text-nowrap">Rp {{ number_format($trx->total_price ?? 0, 0, ',', '.') }}</td>
                                         <td class="text-nowrap font-size-13">
                                             {{ $trx->created_at ? $trx->created_at->format('d M Y, H:i') : '-' }}
                                         </td>
-                                        <td>
-                                            <span class="badge {{ $trx->status === 'sudah dibayar' ? 'bg-success' : ($trx->status === 'dp' ? 'bg-info' : 'bg-warning') }}">
-                                                {{ ucwords($trx->status) }}
-                                            </span>
-                                            <div class="mt-1">
-                                                <span class="badge bg-soft-secondary text-secondary font-size-11">{{ $trx->process_status }}</span>
-                                            </div>
-                                        </td>
-                                        <td>
+                                        <td class="text-center">
                                             @if(!$normalizedPhone)
                                                 <span class="badge bg-soft-secondary text-muted">No. HP kosong</span>
                                             @elseif($promos->isEmpty())
@@ -405,17 +443,19 @@
                                                     <i class="uil-info-circle me-1"></i>Tambahkan promo di atas terlebih dahulu
                                                 </span>
                                             @else
-                                                <div class="d-flex flex-wrap gap-2">
+                                                <div class="d-flex flex-wrap align-items-center justify-content-center gap-1">
                                                     @foreach($promos as $promo)
                                                         @php
                                                             $waUrl = \App\Models\Promo::buildWhatsappUrl($promo->name, $promo->content, $trx);
                                                             $sentAt = $trxSharedPromos[$promo->id] ?? null;
+                                                            $promoColor = $promo->button_color;
                                                             $tooltipText = 'Promo: ' . $promo->name . ($sentAt ? ' (Terkirim ' . $sentAt->format('d M H:i') . ')' : '');
                                                         @endphp
                                                         <a href="{{ $waUrl }}"
                                                            target="_blank"
                                                            rel="noopener"
-                                                           class="btn btn-sm {{ $sentAt ? 'btn-outline-success' : 'btn-success' }} wa-promo-btn js-wa-share-btn"
+                                                           class="btn btn-sm wa-promo-btn js-wa-share-btn {{ $sentAt ? 'is-sent' : '' }} {{ !$promo->is_active ? 'd-none' : '' }}"
+                                                           style="--wa-btn-color: {{ $promoColor }};"
                                                            data-promo-id="{{ $promo->id }}"
                                                            data-promo-name="{{ $promo->name }}"
                                                            data-transaction-id="{{ $trx->transaction_id }}"
@@ -423,19 +463,23 @@
                                                            data-bs-placement="top"
                                                            title="{{ $tooltipText }}"
                                                            aria-label="{{ $tooltipText }}">
-                                                            <i class="uil uil-whatsapp font-size-18"></i>
+                                                            <i class="uil uil-whatsapp font-size-15 flex-shrink-0"></i>
+                                                            <span class="wa-promo-label">{{ $promo->name }}</span>
                                                             @if($sentAt)
                                                                 <span class="wa-sent-badge js-sent-icon"><i class="uil uil-check"></i></span>
                                                             @endif
                                                         </a>
                                                     @endforeach
+                                                    <span class="text-muted font-size-12 js-all-promos-disabled-msg {{ $activePromos->isNotEmpty() ? 'd-none' : '' }}">
+                                                        <i class="uil-eye-slash me-1"></i>Semua promo sedang dinonaktifkan
+                                                    </span>
                                                 </div>
                                             @endif
                                         </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="7" class="text-center text-muted py-5">
+                                        <td colspan="4" class="text-center text-muted py-5">
                                             <i class="uil-receipt font-size-24 d-block mb-2"></i>
                                             Tidak ada data transaksi yang cocok dengan filter.
                                         </td>
@@ -452,12 +496,47 @@
             </div>
         </div>
     </div>
+
+    {{-- MODAL POPUP BATAS MAKSIMAL 5 PROMO AKTIF --}}
+    <div class="modal fade" id="promoLimitModal" tabindex="-1" aria-labelledby="promoLimitModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+                <div class="modal-body text-center p-4">
+                    <div class="avatar-sm mx-auto mb-3">
+                        <span class="avatar-title rounded-circle bg-soft-warning text-warning font-size-24">
+                            <i class="uil-exclamation-triangle"></i>
+                        </span>
+                    </div>
+                    <h5 class="mb-2" id="promoLimitModalLabel">Batas Promo Aktif Tercapai</h5>
+                    <p class="text-muted font-size-13 mb-4" id="promoLimitModalMessage">
+                        Maksimal hanya <strong>{{ \App\Models\Promo::MAX_ACTIVE_PROMOS }} promo</strong> yang dapat diaktifkan bersamaan. Nonaktifkan salah satu promo terlebih dahulu untuk mengaktifkan promo ini.
+                    </p>
+                    <button type="button" class="btn btn-primary w-100" data-bs-dismiss="modal">Mengerti</button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @section('script')
+@php
+    $promosById = $promos->mapWithKeys(function ($p) {
+        return [
+            $p->id => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'content' => $p->content,
+                'color' => $p->button_color,
+            ],
+        ];
+    });
+@endphp
 <script>
     const LOG_SHARE_URL = @json(route('promos.log-share'));
     const CSRF_TOKEN = @json(csrf_token());
+    const DEFAULT_PROMO_COLOR = @json(\App\Models\Promo::DEFAULT_COLOR);
+    const MAX_ACTIVE_PROMOS = @json(\App\Models\Promo::MAX_ACTIVE_PROMOS);
+    const PROMOS_BY_ID = @json($promosById);
     const SAMPLE_DATA = {
         customerName: @json($sampleCustomerName),
         productName: @json($sampleProductName),
@@ -511,24 +590,135 @@
         const promoName = document.getElementById('promoNameInput')?.value || '';
         const promoContent = document.getElementById('promoContentInput')?.value || '';
         const previewEl = document.getElementById('waMessagePreview');
+        const previewLabelEl = document.getElementById('promoColorPreviewLabel');
+
+        if (previewLabelEl) {
+            previewLabelEl.textContent = promoName.trim() || 'Preview Promo';
+        }
         if (!previewEl) return;
 
         const sampleMsg = buildPromoMessage(promoName, promoContent, SAMPLE_DATA);
         previewEl.textContent = sampleMsg || 'Isi Nama Promo dan Isi Promo untuk melihat preview pesan WhatsApp...';
     }
 
-    function insertPlaceholder(token) {
-        const textarea = document.getElementById('promoContentInput');
-        if (!textarea) return;
-        const start = textarea.selectionStart ?? textarea.value.length;
-        const end = textarea.selectionEnd ?? textarea.value.length;
-        textarea.value = textarea.value.slice(0, start) + token + textarea.value.slice(end);
-        textarea.focus();
-        textarea.setSelectionRange(start + token.length, start + token.length);
-        refreshPreview();
+    function setPromoColor(color) {
+        const normalized = /^#[0-9A-Fa-f]{6}$/.test((color || '').trim())
+            ? color.trim().toLowerCase()
+            : DEFAULT_PROMO_COLOR;
+
+        const colorInput = document.getElementById('promoColorInput');
+        const previewBtn = document.getElementById('promoColorPreviewBtn');
+        const hexLabel = document.getElementById('promoColorHexLabel');
+
+        if (colorInput) colorInput.value = normalized;
+        if (previewBtn) previewBtn.style.setProperty('--wa-btn-color', normalized);
+        if (hexLabel) hexLabel.textContent = normalized;
+
+        document.querySelectorAll('.js-color-swatch').forEach((swatch) => {
+            swatch.classList.toggle('is-active', (swatch.dataset.color || '').toLowerCase() === normalized);
+        });
     }
 
-    function editPromo(id, name, content) {
+    function showPromoLimitPopup(customMessage) {
+        const defaultMsg = 'Maksimal hanya ' + MAX_ACTIVE_PROMOS + ' promo yang dapat diaktifkan bersamaan. Nonaktifkan salah satu promo terlebih dahulu untuk mengaktifkan promo ini.';
+        const modalEl = document.getElementById('promoLimitModal');
+        const msgEl = document.getElementById('promoLimitModalMessage');
+
+        if (msgEl) {
+            msgEl.textContent = customMessage || defaultMsg;
+        }
+
+        if (modalEl && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else {
+            alert(customMessage || defaultMsg);
+        }
+    }
+
+    function applyPromoActiveUi(promoId, isActive, promoName) {
+        const card = document.querySelector('.promo-item-card[data-promo-card-id="' + promoId + '"]');
+        if (card) {
+            card.classList.toggle('is-disabled', !isActive);
+            const badge = card.querySelector('.js-promo-disabled-badge');
+            if (badge) badge.classList.toggle('d-none', isActive);
+            const switchEl = card.querySelector('.js-promo-toggle-switch');
+            if (switchEl) {
+                switchEl.checked = isActive;
+                const actionLabel = (isActive ? 'Nonaktifkan promo ' : 'Aktifkan promo ') + (promoName || '');
+                switchEl.setAttribute('aria-label', actionLabel);
+                if (switchEl.parentElement) {
+                    switchEl.parentElement.setAttribute('title', isActive ? 'Nonaktifkan Promo' : 'Aktifkan Promo');
+                }
+            }
+        }
+
+        document.querySelectorAll('.js-wa-share-btn[data-promo-id="' + promoId + '"]').forEach((btn) => {
+            btn.classList.toggle('d-none', !isActive);
+        });
+
+        const activeCount = document.querySelectorAll('.js-promo-toggle-switch:checked').length;
+        const countEl = document.getElementById('activePromoCount');
+        if (countEl) {
+            countEl.textContent = String(activeCount);
+        }
+
+        const hasAnyActive = activeCount > 0;
+        document.querySelectorAll('.js-all-promos-disabled-msg').forEach((msg) => {
+            msg.classList.toggle('d-none', hasAnyActive);
+        });
+    }
+
+    function togglePromoStatus(switchEl) {
+        const promoId = switchEl.dataset.promoId;
+        const promoName = switchEl.dataset.promoName || '';
+        const toggleUrl = switchEl.dataset.toggleUrl;
+        const newState = switchEl.checked;
+
+        if (newState) {
+            const activeCount = document.querySelectorAll('.js-promo-toggle-switch:checked').length;
+            if (activeCount > MAX_ACTIVE_PROMOS) {
+                switchEl.checked = false;
+                showPromoLimitPopup();
+                return;
+            }
+        }
+
+        // Langsung update UI secara instan tanpa reload halaman
+        applyPromoActiveUi(promoId, newState, promoName);
+
+        fetch(toggleUrl, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': CSRF_TOKEN,
+            },
+            body: JSON.stringify({ is_active: newState }),
+        })
+        .then(async (res) => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) {
+                const err = new Error(data.message || 'Toggle failed');
+                err.limitReached = Boolean(data.limit_reached);
+                throw err;
+            }
+            return data;
+        })
+        .catch((err) => {
+            // Kembalikan state jika gagal tersimpan ke server
+            applyPromoActiveUi(promoId, !newState, promoName);
+            if (err && err.limitReached) {
+                showPromoLimitPopup(err.message);
+            } else {
+                alert('Gagal mengubah status promo. Silakan coba lagi.');
+            }
+        });
+    }
+
+    function editPromo(id) {
+        const promo = PROMOS_BY_ID[String(id)] || PROMOS_BY_ID[id];
+        if (!promo) return;
+
         const form = document.getElementById('promoForm');
         const methodInput = document.getElementById('promoFormMethod');
         const nameInput = document.getElementById('promoNameInput');
@@ -537,16 +727,17 @@
         const submitBtn = document.getElementById('promoSubmitBtn');
         const cancelBtn = document.getElementById('btnCancelEdit');
 
-        form.action = form.dataset.updateUrlTemplate.replace('__ID__', id);
+        form.action = form.dataset.updateUrlTemplate.replace('__ID__', promo.id);
         methodInput.value = 'PUT';
-        nameInput.value = name || '';
-        contentInput.value = content || '';
+        nameInput.value = promo.name || '';
+        contentInput.value = promo.content || '';
+        setPromoColor(promo.color || DEFAULT_PROMO_COLOR);
         heading.textContent = 'Edit Promo';
         submitBtn.innerHTML = '<i class="uil-save me-1"></i>Simpan Perubahan';
         cancelBtn.classList.remove('d-none');
 
         document.querySelectorAll('.promo-item-card').forEach((c) => {
-            c.classList.toggle('is-editing', String(c.dataset.promoCardId) === String(id));
+            c.classList.toggle('is-editing', String(c.dataset.promoCardId) === String(promo.id));
         });
 
         refreshPreview();
@@ -567,6 +758,7 @@
         methodInput.value = 'POST';
         nameInput.value = '';
         contentInput.value = '';
+        setPromoColor(DEFAULT_PROMO_COLOR);
         heading.textContent = 'Tambah Promo Baru';
         submitBtn.innerHTML = '<i class="uil-plus-circle me-1"></i>Tambah Promo';
         cancelBtn.classList.add('d-none');
@@ -616,8 +808,7 @@
                     .then((r) => r.json())
                     .then((res) => {
                         if (res && res.success) {
-                            clickedBtn.classList.remove('btn-success');
-                            clickedBtn.classList.add('btn-outline-success');
+                            clickedBtn.classList.add('is-sent');
                             if (!clickedBtn.querySelector('.js-sent-icon')) {
                                 const badge = document.createElement('span');
                                 badge.className = 'wa-sent-badge js-sent-icon';

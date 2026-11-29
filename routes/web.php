@@ -141,6 +141,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/bagikan-promo', [PromoController::class, 'index'])->name('promos.index');
     Route::post('/bagikan-promo', [PromoController::class, 'store'])->name('promos.store');
     Route::put('/bagikan-promo/{promo}', [PromoController::class, 'update'])->name('promos.update');
+    Route::patch('/bagikan-promo/{promo}/toggle', [PromoController::class, 'toggleStatus'])->name('promos.toggle');
     Route::delete('/bagikan-promo/{promo}', [PromoController::class, 'destroy'])->name('promos.destroy');
     Route::post('/bagikan-promo/log-share', [PromoController::class, 'logShare'])->name('promos.log-share');
 

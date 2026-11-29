@@ -9,13 +9,50 @@ class Promo extends Model
 {
     use HasFactory;
 
+    public const DEFAULT_COLOR = '#34c38f';
+
+    public const MAX_ACTIVE_PROMOS = 5;
+
+    public const PRESET_COLORS = [
+        '#34c38f' => 'Hijau',
+        '#5b73e8' => 'Biru',
+        '#50a5f1' => 'Biru Muda',
+        '#f1b44c' => 'Kuning',
+        '#f1734f' => 'Oranye',
+        '#f46a6a' => 'Merah',
+        '#6f42c1' => 'Ungu',
+        '#e83e8c' => 'Pink',
+        '#2b2e3b' => 'Gelap',
+    ];
+
     protected $table = 'promos';
 
     protected $fillable = [
         'name',
         'content',
+        'color',
+        'is_active',
         'created_by',
     ];
+
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
+
+    public static function normalizeColor(?string $color): string
+    {
+        $value = trim((string) $color);
+        if (preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) {
+            return strtolower($value);
+        }
+
+        return self::DEFAULT_COLOR;
+    }
+
+    public function getButtonColorAttribute(): string
+    {
+        return self::normalizeColor($this->color);
+    }
 
     public function creator()
     {

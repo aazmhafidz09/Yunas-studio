@@ -86,6 +86,8 @@ class PromoShareTest extends TestCase
             $table->id();
             $table->string('name', 255);
             $table->text('content');
+            $table->string('color', 20)->default('#34c38f');
+            $table->boolean('is_active')->default(true);
             $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamps();
         });
@@ -121,27 +123,31 @@ class PromoShareTest extends TestCase
             ->get(route('promos.index'))
             ->assertStatus(403);
 
-        // Create promo
+        // Create promo with custom color
         $this->actingAs($admin)
             ->post(route('promos.store'), [
                 'name' => 'Promo Akhir Tahun 20%',
                 'content' => 'Dapatkan diskon 20% untuk semua sesi foto bulan ini!',
+                'color' => '#5b73e8',
             ])
             ->assertRedirect();
 
         $promo = Promo::firstOrFail();
         $this->assertEquals('Promo Akhir Tahun 20%', $promo->name);
+        $this->assertEquals('#5b73e8', $promo->color);
 
-        // Update promo
+        // Update promo with new color
         $this->actingAs($admin)
             ->put(route('promos.update', $promo->id), [
                 'name' => 'Promo Akhir Tahun 30%',
                 'content' => 'Diskon 30% spesial pelanggan lama {nama}!',
+                'color' => '#f46a6a',
             ])
             ->assertRedirect(route('promos.index'));
 
         $promo->refresh();
         $this->assertEquals('Promo Akhir Tahun 30%', $promo->name);
+        $this->assertEquals('#f46a6a', $promo->color);
 
         // Delete promo
         $this->actingAs($admin)
@@ -236,6 +242,39 @@ class PromoShareTest extends TestCase
         $this->actingAs($admin)
             ->get(route('promos.index'))
             ->assertSee('js-sent-icon', false);
+
+        // Disable promo2 via AJAX JSON -> returns JSON immediately and hides its WhatsApp button (d-none)
+        $this->actingAs($admin)
+            ->patchJson(route('promos.toggle', $promo2->id), ['is_active' => false])
+            ->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'promo_id' => $promo2->id,
+                'is_active' => false,
+            ]);
+
+        $this->assertFalse($promo2->fresh()->is_active);
+
+        $afterDisable = $this->actingAs($admin)->get(route('promos.index'));
+        $afterDisable->assertStatus(200);
+        $afterDisable->assertSee('js-promo-disabled-badge ', false);
+        $afterDisable->assertSee('js-wa-share-btn  d-none', false);
+
+        // Re-enable promo2 via AJAX JSON -> its WhatsApp share button becomes visible again
+        $this->actingAs($admin)
+            ->patchJson(route('promos.toggle', $promo2->id), ['is_active' => true])
+            ->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'promo_id' => $promo2->id,
+                'is_active' => true,
+            ]);
+
+        $this->assertTrue($promo2->fresh()->is_active);
+
+        $afterEnable = $this->actingAs($admin)->get(route('promos.index'));
+        $afterEnable->assertStatus(200);
+        $afterEnable->assertDontSee('js-wa-share-btn  d-none', false);
     }
 
     public function test_unique_phone_filter_keeps_latest_transaction_per_customer(): void
@@ -260,7 +299,62 @@ class PromoShareTest extends TestCase
             ->get(route('promos.index', ['unique_phone' => 1]));
 
         $response->assertStatus(200);
-        $response->assertSee('INV/20261127/009');
-        $response->assertDontSee('INV/20260701/001');
+        $response->assertSee('Aulia Kedua');
+        $response->assertDontSee('Aulia Pertama');
+    }
+
+    public function test_active_promos_are_limited_to_five(): void
+    {
+        $admin = $this->makeUser(1, 'admin4');
+
+        // Create 5 promos -> all 5 active
+        for ($i = 1; $i <= 5; $i++) {
+            $this->actingAs($admin)
+                ->post(route('promos.store'), [
+                    'name' => "Promo {$i}",
+                    'content' => "Isi promo {$i}",
+                ])
+                ->assertRedirect(route('promos.index'));
+        }
+
+        $this->assertEquals(5, Promo::where('is_active', true)->count());
+
+        // Creating a 6th promo saves it as inactive so active count never exceeds 5
+        $this->actingAs($admin)
+            ->post(route('promos.store'), [
+                'name' => 'Promo 6',
+                'content' => 'Isi promo 6',
+            ])
+            ->assertRedirect(route('promos.index'));
+
+        $promo6 = Promo::where('name', 'Promo 6')->firstOrFail();
+        $this->assertFalse($promo6->is_active);
+        $this->assertEquals(5, Promo::where('is_active', true)->count());
+
+        // Attempting to enable the 6th promo is blocked with 422 limit_reached
+        $this->actingAs($admin)
+            ->patchJson(route('promos.toggle', $promo6->id), ['is_active' => true])
+            ->assertStatus(422)
+            ->assertJson([
+                'success' => false,
+                'limit_reached' => true,
+                'max_active' => 5,
+            ]);
+
+        $this->assertFalse($promo6->fresh()->is_active);
+
+        // Disabling Promo 1 allows enabling Promo 6
+        $promo1 = Promo::where('name', 'Promo 1')->firstOrFail();
+        $this->actingAs($admin)
+            ->patchJson(route('promos.toggle', $promo1->id), ['is_active' => false])
+            ->assertStatus(200);
+
+        $this->actingAs($admin)
+            ->patchJson(route('promos.toggle', $promo6->id), ['is_active' => true])
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'is_active' => true]);
+
+        $this->assertTrue($promo6->fresh()->is_active);
+        $this->assertEquals(5, Promo::where('is_active', true)->count());
     }
 }

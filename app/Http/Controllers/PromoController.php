@@ -37,6 +37,8 @@ class PromoController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $activePromos = $promos->where('is_active', true)->values();
+
         // Load transactions from all time by default so previous transactions are included
         $query = Transaksi::with(['packet.product']);
 
@@ -116,6 +118,7 @@ class PromoController extends Controller
 
         return view('admin.promo.index', [
             'promos' => $promos,
+            'activePromos' => $activePromos,
             'transactions' => $transactions,
             'sharedMap' => $sharedMap,
             'totalMatchedTransactions' => $totalMatchedTransactions,
@@ -138,20 +141,31 @@ class PromoController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'content' => 'required|string|max:5000',
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
         ], [
             'name.required' => 'Nama promo wajib diisi.',
             'content.required' => 'Isi promo wajib diisi.',
+            'color.regex' => 'Format warna ikon WhatsApp tidak valid.',
         ]);
+
+        $activeCount = Promo::where('is_active', true)->count();
+        $canAutoActivate = $activeCount < Promo::MAX_ACTIVE_PROMOS;
 
         $promo = Promo::create([
             'name' => $validated['name'],
             'content' => $validated['content'],
+            'color' => Promo::normalizeColor($validated['color'] ?? null),
+            'is_active' => $canAutoActivate,
             'created_by' => auth()->id(),
         ]);
 
+        $flashMessage = $canAutoActivate
+            ? "Promo \"{$promo->name}\" berhasil ditambahkan dan tombol WhatsApp-nya langsung tersedia di tabel pelanggan."
+            : "Promo \"{$promo->name}\" berhasil disimpan dalam status Nonaktif karena batas maksimal " . Promo::MAX_ACTIVE_PROMOS . " promo aktif sudah tercapai.";
+
         return redirect()
             ->route('promos.index')
-            ->with('success', "Promo \"{$promo->name}\" berhasil ditambahkan dan tombol WhatsApp-nya langsung tersedia di tabel pelanggan.");
+            ->with('success', $flashMessage);
     }
 
     /**
@@ -164,19 +178,74 @@ class PromoController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'content' => 'required|string|max:5000',
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
         ], [
             'name.required' => 'Nama promo wajib diisi.',
             'content.required' => 'Isi promo wajib diisi.',
+            'color.regex' => 'Format warna ikon WhatsApp tidak valid.',
         ]);
 
         $promo->update([
             'name' => $validated['name'],
             'content' => $validated['content'],
+            'color' => Promo::normalizeColor($validated['color'] ?? $promo->color),
         ]);
 
         return redirect()
             ->route('promos.index')
             ->with('success', "Promo \"{$promo->name}\" berhasil diperbarui.");
+    }
+
+    /**
+     * Toggle active/disabled status of a saved promo.
+     */
+    public function toggleStatus(Request $request, Promo $promo)
+    {
+        $this->authorizeStaff();
+
+        $newState = $request->has('is_active')
+            ? $request->boolean('is_active')
+            : !$promo->is_active;
+
+        if ($newState && !$promo->is_active) {
+            $activeCount = Promo::where('is_active', true)->count();
+            if ($activeCount >= Promo::MAX_ACTIVE_PROMOS) {
+                $limitMsg = 'Maksimal hanya ' . Promo::MAX_ACTIVE_PROMOS . ' promo yang dapat diaktifkan bersamaan. Nonaktifkan salah satu promo terlebih dahulu.';
+
+                if ($request->expectsJson()) {
+                    return response()->json([
+                        'success' => false,
+                        'limit_reached' => true,
+                        'max_active' => Promo::MAX_ACTIVE_PROMOS,
+                        'message' => $limitMsg,
+                    ], 422);
+                }
+
+                return redirect()
+                    ->route('promos.index')
+                    ->with('error', $limitMsg);
+            }
+        }
+
+        $promo->update([
+            'is_active' => $newState,
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'promo_id' => $promo->id,
+                'is_active' => $promo->is_active,
+            ]);
+        }
+
+        $statusText = $promo->is_active
+            ? 'diaktifkan dan tampil kembali di tabel pelanggan'
+            : 'dinonaktifkan dan disembunyikan dari tabel pelanggan';
+
+        return redirect()
+            ->route('promos.index')
+            ->with('success', "Promo \"{$promo->name}\" berhasil {$statusText}.");
     }
 
     /**
