@@ -815,6 +815,19 @@
                                                     </tr>
                                                 @endforeach 
                                             @endif
+                                            @if($transaksi->referral_code_used)
+                                                <tr><td colspan="5" class="pt-3 pb-0"><strong class="text-success small"><i class="mdi mdi-ticket-percent-outline me-1"></i>Bonus Kode Referral:</strong></td></tr>
+                                                <tr class="bg-light">
+                                                    <td><i class="mdi mdi-gift-outline text-success"></i></td>
+                                                    <td>
+                                                        <h5 class="font-size-15 mb-0 text-dark">{{ $transaksi->referral_bonus_name ?: 'Bonus Referral' }}</h5>
+                                                        <span class="badge bg-soft-success text-success font-size-11">Kode: {{ $transaksi->referral_code_used }}</span>
+                                                    </td>
+                                                    <td class="text-end text-success fw-semibold">Gratis</td>
+                                                    <td class="text-center">1</td>
+                                                    <td class="text-end text-success fw-bold">Rp 0 <small class="fw-normal">(Gratis)</small></td>
+                                                </tr>
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>

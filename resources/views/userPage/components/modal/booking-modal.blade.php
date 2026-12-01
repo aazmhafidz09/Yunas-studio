@@ -1384,17 +1384,24 @@ JAVASCRIPT — IIFE UTAMA
                 if (clearBtn) clearBtn.classList.remove('d-none');
                 if (feedbackEl) {
                     const bonusInfo = _appliedReferral.pinned_bonus
-                        ? `Bonus: <strong>${_appliedReferral.pinned_bonus}</strong>`
-                        : 'Silakan pilih bonus referral di bawah.';
+                        ? `Bonus: <strong>${_appliedReferral.pinned_bonus}</strong> (Gratis)`
+                        : (_appliedReferral.bonus_options.length > 0
+                            ? 'Silakan pilih bonus referral di bawah.'
+                            : 'Bonus referral <strong>(Gratis)</strong> diterapkan.');
                     feedbackEl.className = 'alert alert-success py-2 px-3 mb-0 small rounded-3';
                     feedbackEl.innerHTML = `<i class="mdi mdi-check-circle-outline me-1"></i>Kode <strong>${_appliedReferral.code}</strong> valid! ${bonusInfo}`;
                     feedbackEl.classList.remove('d-none');
                 }
 
                 if (!_appliedReferral.pinned_bonus && _appliedReferral.bonus_options.length > 0 && bonusWrap && bonusSelect) {
-                    bonusSelect.innerHTML = _appliedReferral.bonus_options
-                        .map(b => `<option value="${b.id}" data-name="${b.name}">${b.name}${b.description ? ' — ' + b.description : ''}</option>`)
-                        .join('');
+                    bonusSelect.innerHTML = '';
+                    _appliedReferral.bonus_options.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b.id !== null && typeof b.id !== 'undefined' ? String(b.id) : '';
+                        opt.dataset.name = b.name || '';
+                        opt.textContent = b.name + (b.description ? ' — ' + b.description : '');
+                        bonusSelect.appendChild(opt);
+                    });
                     bonusWrap.classList.remove('d-none');
                 } else if (bonusWrap) {
                     bonusWrap.classList.add('d-none');
@@ -1444,9 +1451,10 @@ JAVASCRIPT — IIFE UTAMA
                 return { id: null, name: _appliedReferral.pinned_bonus };
             }
             const sel = document.getElementById('b_referral_bonus_id');
-            if (sel && sel.value) {
+            if (sel && sel.options.length > 0 && sel.selectedIndex >= 0) {
                 const opt = sel.options[sel.selectedIndex];
-                return { id: Number(sel.value), name: opt?.dataset?.name || opt?.textContent || 'Bonus Referral' };
+                const parsedId = sel.value && /^\d+$/.test(sel.value) ? Number(sel.value) : null;
+                return { id: parsedId, name: opt?.dataset?.name || opt?.textContent || 'Bonus Referral' };
             }
             return { id: null, name: 'Bonus Referral' };
         }
@@ -1890,7 +1898,8 @@ JAVASCRIPT — IIFE UTAMA
             if (_appliedReferral) {
                 const chosenBonus = getSelectedReferralBonus();
                 document.getElementById('confirm_referral').innerHTML =
-                    `<span class="badge bg-success-subtle text-success fw-semibold">${_appliedReferral.code}</span>`
+                    `<span class="badge bg-success-subtle text-success fw-semibold">${_appliedReferral.code}</span> `
+                    + `<span class="badge bg-success text-white fw-semibold">Gratis (Rp 0)</span>`
                     + (chosenBonus.name ? `<br><small class="text-success fw-semibold">🎁 Bonus: ${chosenBonus.name}</small>` : '');
                 referralRow?.classList.remove('d-none');
             } else {
@@ -1958,6 +1967,7 @@ JAVASCRIPT — IIFE UTAMA
                 additionals: additionalsPayload,
                 referral_code: _appliedReferral ? _appliedReferral.code : null,
                 referral_bonus_id: chosenBonus.id,
+                referral_bonus_name: chosenBonus.name,
                 note: document.getElementById('b_note').value.trim() || null,
             };
 

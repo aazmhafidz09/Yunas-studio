@@ -201,6 +201,7 @@
                                 <div id="offline-referral-bonus-wrap" class="mt-2 d-none">
                                     <label for="offline_referral_bonus_id" class="form-label fw-semibold">Pilih Bonus Referral</label>
                                     <select id="offline_referral_bonus_id" name="referral_bonus_id" class="form-select"></select>
+                                    <input type="hidden" id="offline_referral_bonus_name" name="referral_bonus_name" value="{{ old('referral_bonus_name') }}">
                                 </div>
                                 <small class="text-muted d-block mt-1">Kode berlaku 1 kali pakai (online maupun offline) tanpa batas waktu.</small>
                             </div>
@@ -506,6 +507,7 @@
             const refFeedback = document.getElementById('offline-referral-feedback');
             const refBonusWrap = document.getElementById('offline-referral-bonus-wrap');
             const refBonusSelect = document.getElementById('offline_referral_bonus_id');
+            const refBonusNameInput = document.getElementById('offline_referral_bonus_name');
             const summaryRefRow = document.getElementById('summary-referral-row');
             const summaryRefText = document.getElementById('summary-referral-text');
 
@@ -515,6 +517,7 @@
                 if (!code) {
                     refFeedback?.classList.add('d-none');
                     refBonusWrap?.classList.add('d-none');
+                    if (refBonusNameInput) refBonusNameInput.value = '';
                     if (summaryRefRow) summaryRefRow.style.display = 'none';
                     return;
                 }
@@ -538,6 +541,7 @@
 
                     if (!res.ok || !data.valid) {
                         refBonusWrap?.classList.add('d-none');
+                        if (refBonusNameInput) refBonusNameInput.value = '';
                         if (summaryRefRow) summaryRefRow.style.display = 'none';
                         if (refFeedback) {
                             refFeedback.className = 'alert alert-danger py-2 px-3 mb-0 small';
@@ -551,16 +555,25 @@
                     const bonusOptions = data.bonus_options || [];
 
                     if (refFeedback) {
+                        const bonusInfo = pinnedBonus
+                            ? `Bonus: <strong>${pinnedBonus}</strong> (Gratis)`
+                            : (bonusOptions.length > 0
+                                ? 'Silakan pilih bonus referral di bawah.'
+                                : 'Bonus referral <strong>(Gratis)</strong> diterapkan.');
                         refFeedback.className = 'alert alert-success py-2 px-3 mb-0 small';
-                        refFeedback.innerHTML = `<i class="mdi mdi-check-circle-outline me-1"></i>Kode <strong>${data.referral.code}</strong> valid! `
-                            + (pinnedBonus ? `Bonus: <strong>${pinnedBonus}</strong>` : 'Silakan pilih bonus referral di bawah.');
+                        refFeedback.innerHTML = `<i class="mdi mdi-check-circle-outline me-1"></i>Kode <strong>${data.referral.code}</strong> valid! ${bonusInfo}`;
                         refFeedback.classList.remove('d-none');
                     }
 
                     if (!pinnedBonus && bonusOptions.length > 0 && refBonusWrap && refBonusSelect) {
-                        refBonusSelect.innerHTML = bonusOptions
-                            .map(b => `<option value="${b.id}" data-name="${b.name}">${b.name}${b.description ? ' — ' + b.description : ''}</option>`)
-                            .join('');
+                        refBonusSelect.innerHTML = '';
+                        bonusOptions.forEach(b => {
+                            const opt = document.createElement('option');
+                            opt.value = b.id !== null && typeof b.id !== 'undefined' ? String(b.id) : '';
+                            opt.dataset.name = b.name || '';
+                            opt.textContent = b.name + (b.description ? ' — ' + b.description : '');
+                            refBonusSelect.appendChild(opt);
+                        });
                         refBonusWrap.classList.remove('d-none');
                     } else if (refBonusWrap) {
                         refBonusWrap.classList.add('d-none');
@@ -568,10 +581,13 @@
                     }
 
                     const updateOfflineRefSummary = () => {
-                        if (!summaryRefRow || !summaryRefText) return;
                         const bonusLabel = pinnedBonus
                             || refBonusSelect?.options[refBonusSelect.selectedIndex]?.dataset?.name
                             || 'Bonus Referral';
+                        if (refBonusNameInput) {
+                            refBonusNameInput.value = pinnedBonus ? '' : bonusLabel;
+                        }
+                        if (!summaryRefRow || !summaryRefText) return;
                         summaryRefText.innerHTML = `${data.referral.code}<br><small>${bonusLabel}</small>`;
                         summaryRefRow.style.display = '';
                     };

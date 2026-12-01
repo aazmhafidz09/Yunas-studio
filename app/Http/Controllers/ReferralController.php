@@ -53,24 +53,24 @@ class ReferralController extends Controller
     }
 
     /**
-     * Admin page: manage referral codes and flexible bonus options.
+     * Admin page: manage referral codes with custom bonuses.
      */
     public function index(Request $request)
     {
         $this->authorizeStaff();
 
-        $bonuses = ReferralBonus::orderBy('id')->get();
-        $activeBonuses = $bonuses->where('is_active', true)->values();
-
         $query = ReferralCode::with(['bonus', 'creator']);
 
-        if ($search = trim((string) $request->input('search'))) {
+        $search = trim((string) $request->input('search', ''));
+        if ($search !== '') {
             $query->where(function ($sub) use ($search) {
                 $sub->where('code', 'like', "%{$search}%")
                     ->orWhere('owner_name', 'like', "%{$search}%")
                     ->orWhere('owner_phone', 'like', "%{$search}%")
                     ->orWhere('used_by_name', 'like', "%{$search}%")
-                    ->orWhere('used_by_phone', 'like', "%{$search}%");
+                    ->orWhere('used_by_phone', 'like', "%{$search}%")
+                    ->orWhere('custom_bonus_label', 'like', "%{$search}%")
+                    ->orWhere('redeemed_bonus_name', 'like', "%{$search}%");
             });
         }
 
@@ -89,25 +89,37 @@ class ReferralController extends Controller
             ->paginate(20)
             ->withQueryString();
 
+        $hasFilter = $search !== '' || $statusFilter !== '';
+
+        if ($request->ajax() || $request->boolean('partial')) {
+            return response()->json([
+                'html' => view('admin.referral.partials.table', [
+                    'referralCodes' => $referralCodes,
+                    'referralService' => $this->referralService,
+                    'hasFilter' => $hasFilter,
+                ])->render(),
+                'total' => $referralCodes->total(),
+            ]);
+        }
+
         $stats = [
             'total' => ReferralCode::count(),
             'available' => ReferralCode::where('is_used', false)->where('is_active', true)->count(),
             'used' => ReferralCode::where('is_used', true)->count(),
-            'bonuses_active' => $activeBonuses->count(),
+            'inactive' => ReferralCode::where('is_used', false)->where('is_active', false)->count(),
         ];
 
         return view('admin.referral.index', [
             'referralCodes' => $referralCodes,
-            'bonuses' => $bonuses,
-            'activeBonuses' => $activeBonuses,
             'stats' => $stats,
             'statusFilter' => $statusFilter,
+            'hasFilter' => $hasFilter,
             'referralService' => $this->referralService,
         ]);
     }
 
     /**
-     * Manually create a new flexible referral code (custom or auto-generated code, optional bonus, optional expiry).
+     * Manually create a new referral code with custom bonus (no coupling to additionals).
      */
     public function storeCode(Request $request)
     {
@@ -135,14 +147,15 @@ class ReferralController extends Controller
                 ->with('error', "Kode referral \"{$code}\" sudah terdaftar. Gunakan kode lain atau kosongkan agar dibuat otomatis.");
         }
 
+        $customBonus = trim((string) ($validated['custom_bonus_label'] ?? ''));
         $normPhone = $this->referralService->normalizePhone($validated['owner_phone'] ?? null);
 
         $referral = ReferralCode::create([
             'code' => $code,
             'owner_name' => trim($validated['owner_name']),
             'owner_phone' => $normPhone ?: (trim((string) ($validated['owner_phone'] ?? '')) ?: null),
-            'referral_bonus_id' => $validated['referral_bonus_id'] ?? null,
-            'custom_bonus_label' => trim((string) ($validated['custom_bonus_label'] ?? '')) ?: null,
+            'referral_bonus_id' => $customBonus !== '' ? null : ($validated['referral_bonus_id'] ?? null),
+            'custom_bonus_label' => $customBonus !== '' ? $customBonus : null,
             'is_active' => true,
             'is_used' => false,
             'expires_at' => !empty($validated['expires_at']) ? $validated['expires_at'] : null,
@@ -163,11 +176,15 @@ class ReferralController extends Controller
 
         $validated = $request->validate([
             'default_bonus_id' => 'nullable|exists:referral_bonuses,id',
+            'default_custom_bonus' => 'nullable|string|max:255',
         ]);
+
+        $customBonus = trim((string) ($validated['default_custom_bonus'] ?? ''));
 
         $created = $this->referralService->generateMissingCodesForPastCustomers(
             auth()->id(),
-            $validated['default_bonus_id'] ?? null
+            $customBonus !== '' ? null : ($validated['default_bonus_id'] ?? null),
+            $customBonus !== '' ? $customBonus : null
         );
 
         $msg = $created > 0
@@ -219,7 +236,7 @@ class ReferralController extends Controller
     }
 
     /**
-     * Add a new bonus option (e.g. Gratis Tambah Background, Cetak, Edit, dll.).
+     * Add a new bonus option (custom text).
      */
     public function storeBonus(Request $request)
     {
@@ -232,15 +249,18 @@ class ReferralController extends Controller
             'name.required' => 'Nama bonus referral wajib diisi.',
         ]);
 
+        $name = trim((string) $validated['name']);
+        $description = trim((string) ($validated['description'] ?? ''));
+
         ReferralBonus::create([
-            'name' => trim($validated['name']),
-            'description' => trim((string) ($validated['description'] ?? '')) ?: null,
+            'name' => $name,
+            'description' => $description !== '' ? $description : null,
             'is_active' => true,
         ]);
 
         return redirect()
             ->route('referrals.index')
-            ->with('success', "Pilihan bonus \"{$validated['name']}\" berhasil ditambahkan.");
+            ->with('success', "Pilihan bonus \"{$name}\" berhasil ditambahkan.");
     }
 
     /**

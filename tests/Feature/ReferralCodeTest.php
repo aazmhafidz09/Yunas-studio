@@ -82,6 +82,28 @@ class ReferralCodeTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('additional_defaults', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('packet_id');
+            $table->unsignedBigInteger('additional_id');
+            $table->integer('quantity')->default(1);
+            $table->timestamps();
+        });
+
+        Schema::create('print_sizes', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+
+        Schema::create('packet_print_options', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('packet_id');
+            $table->unsignedBigInteger('print_size_id');
+            $table->integer('quantity')->default(1);
+            $table->timestamps();
+        });
+
         Schema::create('booking_additional_requests', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('transaction_id');
@@ -124,6 +146,15 @@ class ReferralCodeTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('editing_capacities', function (Blueprint $table) {
+            $table->id();
+            $table->string('date_key')->unique();
+            $table->date('date')->nullable();
+            $table->integer('capacity')->default(10);
+            $table->string('note')->nullable();
+            $table->timestamps();
+        });
+
         Schema::create('transaksi', function (Blueprint $table) {
             $table->id('transaction_id');
             $table->unsignedBigInteger('user_id')->nullable();
@@ -132,6 +163,11 @@ class ReferralCodeTest extends TestCase
             $table->unsignedBigInteger('packet_id')->nullable();
             $table->string('status')->default('belum dibayar');
             $table->string('process_status')->default('Pelanggan Belum Foto');
+            $table->string('edit_selection_status')->nullable();
+            $table->timestamp('edit_selection_submitted_at')->nullable();
+            $table->timestamp('edit_selection_reviewed_at')->nullable();
+            $table->timestamp('editing_queued_at')->nullable();
+            $table->timestamp('editing_completed_at')->nullable();
             $table->string('payment_type')->nullable();
             $table->string('receipt_code')->unique();
             $table->integer('total_price')->default(0);
@@ -219,7 +255,7 @@ class ReferralCodeTest extends TestCase
         return [$product, $packet];
     }
 
-    public function test_admin_can_manage_referral_bonuses_and_auto_generate_codes_for_past_customers(): void
+    public function test_admin_can_create_custom_bonus_referral_codes_without_additionals_and_live_search(): void
     {
         $admin = $this->makeUser(1, 'admin_ref');
         $customer = $this->makeUser(3, '08120000099');
@@ -230,15 +266,35 @@ class ReferralCodeTest extends TestCase
             ->get(route('referrals.index'))
             ->assertStatus(403);
 
-        // Admin adds bonus choices
+        // Even if additionals exist, /kode-referral has NO coupling to additionals
+        \App\Models\Additional::create([
+            'name' => 'Add Background Pastel',
+            'price' => 50000,
+        ]);
+
+        // Create referral code with pure custom bonus
         $this->actingAs($admin)
-            ->post(route('referrals.bonuses.store'), [
-                'name' => 'Gratis Tambah Background',
-                'description' => '1x tambahan background bebas',
+            ->post(route('referrals.store'), [
+                'owner_name' => 'Fajar Custom',
+                'owner_phone' => '081211112222',
+                'code' => 'YNS-CUST-001',
+                'custom_bonus_label' => 'Gratis Background Biru',
             ])
             ->assertRedirect(route('referrals.index'));
 
-        $this->assertDatabaseHas('referral_bonuses', ['name' => 'Gratis Tambah Background', 'is_active' => true]);
+        $this->assertDatabaseHas('referral_codes', [
+            'code' => 'YNS-CUST-001',
+            'custom_bonus_label' => 'Gratis Background Biru',
+        ]);
+
+        // Verify /kode-referral does NOT render Additional items or Pilihan Bonus Referral card
+        $this->actingAs($admin)
+            ->get(route('referrals.index'))
+            ->assertStatus(200)
+            ->assertSee('Gratis Background Biru')
+            ->assertDontSee('Add Background Pastel')
+            ->assertDontSee('Kelola Additionals')
+            ->assertDontSee('Pilihan Bonus Referral');
 
         // Past transaction exists without referral code yet
         Transaksi::create([
@@ -252,15 +308,18 @@ class ReferralCodeTest extends TestCase
             'total_price' => 300000,
         ]);
 
-        // Admin clicks Generate Otomatis -> automatically creates 1 referral code for Siti Lama
+        // Admin clicks Generate Otomatis with custom default bonus -> creates 1 code for Siti Lama
         $this->actingAs($admin)
-            ->post(route('referrals.generate'))
+            ->post(route('referrals.generate'), [
+                'default_custom_bonus' => 'Gratis Cetak 4R',
+            ])
             ->assertRedirect(route('referrals.index'));
 
-        $this->assertDatabaseCount('referral_codes', 1);
-        $code = ReferralCode::firstOrFail();
+        $this->assertDatabaseCount('referral_codes', 2);
+        $code = ReferralCode::where('owner_name', 'Siti Lama')->firstOrFail();
         $this->assertEquals('Siti Lama', $code->owner_name);
         $this->assertEquals('6281234567890', $code->owner_phone);
+        $this->assertEquals('Gratis Cetak 4R', $code->custom_bonus_label);
         $this->assertNull($code->expires_at); // berlaku kapan saja
 
         // Running generate again does not create duplicate unused codes
@@ -268,36 +327,60 @@ class ReferralCodeTest extends TestCase
             ->post(route('referrals.generate'))
             ->assertRedirect(route('referrals.index'));
 
-        $this->assertDatabaseCount('referral_codes', 1);
+        $this->assertDatabaseCount('referral_codes', 2);
+
+        // Live search via AJAX returns filtered JSON payload without full page reload
+        $liveRes = $this->actingAs($admin)
+            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
+            ->getJson(route('referrals.index', ['search' => 'Fajar', 'partial' => 1]))
+            ->assertStatus(200)
+            ->assertJsonPath('total', 1);
+
+        $this->assertStringContainsString('YNS-CUST-001', $liveRes->json('html'));
+        $this->assertStringNotContainsString('Siti Lama', $liveRes->json('html'));
+
+        // Live search by custom bonus label also matches
+        $bonusRes = $this->actingAs($admin)
+            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
+            ->getJson(route('referrals.index', ['search' => 'Background Biru', 'partial' => 1]))
+            ->assertStatus(200)
+            ->assertJsonPath('total', 1);
+
+        $this->assertStringContainsString('YNS-CUST-001', $bonusRes->json('html'));
+
+        // Live filter by status=used returns 0 when all codes are still unused
+        $this->actingAs($admin)
+            ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
+            ->getJson(route('referrals.index', ['status' => 'used', 'partial' => 1]))
+            ->assertStatus(200)
+            ->assertJsonPath('total', 0);
     }
 
     public function test_referral_code_is_single_use_and_works_in_online_booking(): void
     {
         [$product, $packet] = $this->makePacket();
 
-        $bonusBg = ReferralBonus::create([
-            'name' => 'Gratis Tambah Background',
-            'description' => 'Tambah 1 background',
-            'is_active' => true,
-        ]);
-
         $ref = ReferralCode::create([
             'code' => 'YNS-BUDI-1234',
             'owner_name' => 'Budi',
             'owner_phone' => '6281200000001',
+            'custom_bonus_label' => 'Gratis Tambah Background',
             'is_active' => true,
             'is_used' => false,
             'expires_at' => null,
         ]);
 
-        // 1. Validate endpoint returns valid + flexible bonus options
+        // 1. Validate endpoint returns valid + custom pinned bonus (no additional bonus_options)
         $this->postJson(route('booking.validate-referral'), ['code' => 'yns-budi-1234'])
             ->assertStatus(200)
             ->assertJson([
                 'valid' => true,
-                'referral' => ['code' => 'YNS-BUDI-1234'],
-            ])
-            ->assertJsonPath('bonus_options.0.name', 'Gratis Tambah Background');
+                'referral' => [
+                    'code' => 'YNS-BUDI-1234',
+                    'pinned_bonus' => 'Gratis Tambah Background',
+                ],
+                'bonus_options' => [],
+            ]);
 
         // 2. Redeem code in online booking (onLocation)
         $tomorrow = Carbon::tomorrow()->toDateString();
@@ -310,7 +393,6 @@ class ReferralCodeTest extends TestCase
             'session_time' => '10:00',
             'payment_option' => 'onLocation',
             'referral_code' => 'YNS-BUDI-1234',
-            'referral_bonus_id' => $bonusBg->id,
         ])->assertStatus(200)->assertJson(['success' => true]);
 
         $ref->refresh();
@@ -322,6 +404,16 @@ class ReferralCodeTest extends TestCase
         $gw = Gateway::firstOrFail();
         $this->assertEquals('YNS-BUDI-1234', $gw->referral_code_used);
         $this->assertEquals('Gratis Tambah Background', $gw->referral_bonus_name);
+
+        // Admin can print invoice for gateway transaction without 404, displaying free referral bonus
+        $admin = $this->makeUser(1, 'admin_print_gw');
+        $this->actingAs($admin)
+            ->get(route('gateway.print-invoice', $gw->transaction_id))
+            ->assertStatus(200)
+            ->assertSee($gw->receipt_code)
+            ->assertSee('Gratis Tambah Background')
+            ->assertSee('YNS-BUDI-1234')
+            ->assertSee('GRATIS');
 
         // Andi also automatically got his own new referral code for his next session!
         $this->assertTrue(ReferralCode::where('owner_phone', '6281299998888')->where('is_used', false)->exists());
@@ -340,7 +432,6 @@ class ReferralCodeTest extends TestCase
             'session_time' => '11:00',
             'payment_option' => 'onLocation',
             'referral_code' => 'YNS-BUDI-1234',
-            'referral_bonus_id' => $bonusBg->id,
         ])->assertStatus(422);
     }
 
@@ -348,11 +439,6 @@ class ReferralCodeTest extends TestCase
     {
         $admin = $this->makeUser(1, 'kasir_offline');
         [, $packet] = $this->makePacket();
-
-        $bonus = ReferralBonus::create([
-            'name' => 'Gratis 2 Foto Edit Tambahan',
-            'is_active' => true,
-        ]);
 
         // 1. Offline transaction #1 automatically generates a referral code for Customer A
         $this->actingAs($admin)
@@ -367,8 +453,9 @@ class ReferralCodeTest extends TestCase
 
         $rinaCode = ReferralCode::where('owner_phone', '6285600001111')->firstOrFail();
         $this->assertFalse($rinaCode->is_used);
+        $rinaCode->update(['custom_bonus_label' => 'Gratis 2 Foto Edit Tambahan']);
 
-        // 2. Offline transaction #2 redeems Rina's referral code with chosen bonus
+        // 2. Offline transaction #2 redeems Rina's referral code with its custom bonus
         $this->actingAs($admin)
             ->post(route('transaksi.store'), [
                 'customer_name' => 'Dina Offline',
@@ -377,7 +464,6 @@ class ReferralCodeTest extends TestCase
                 'packet_id' => $packet->id,
                 'discount' => 0,
                 'referral_code' => $rinaCode->code,
-                'referral_bonus_id' => $bonus->id,
             ])
             ->assertRedirect(route('transaksi.index'));
 
@@ -403,5 +489,46 @@ class ReferralCodeTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertDatabaseMissing('transaksi', ['customer_name' => 'Eko Gagal']);
+    }
+
+    public function test_referral_code_without_custom_bonus_does_not_pull_additionals(): void
+    {
+        [$product, $packet] = $this->makePacket();
+
+        \App\Models\Additional::create([
+            'name' => 'Cetak 3R',
+            'price' => 20000,
+        ]);
+
+        $ref = ReferralCode::create([
+            'code' => 'YNS-FLEX-9999',
+            'owner_name' => 'Tono',
+            'owner_phone' => '6281200000099',
+            'is_active' => true,
+            'is_used' => false,
+        ]);
+
+        // Validate endpoint returns empty bonus_options (no additionals)
+        $this->postJson(route('booking.validate-referral'), ['code' => 'YNS-FLEX-9999'])
+            ->assertStatus(200)
+            ->assertJsonPath('valid', true)
+            ->assertJsonPath('bonus_options', []);
+
+        // Redeem online cleanly falls back to Bonus Referral
+        $tomorrow = Carbon::tomorrow()->toDateString();
+        $this->postJson(route('booking.snap-token'), [
+            'customer_name' => 'Nadia Flex',
+            'phone_number' => '081233334444',
+            'product_id' => $product->id,
+            'packet_id' => $packet->id,
+            'session_date' => $tomorrow,
+            'session_time' => '13:00',
+            'payment_option' => 'onLocation',
+            'referral_code' => 'YNS-FLEX-9999',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $ref->refresh();
+        $this->assertTrue($ref->is_used);
+        $this->assertEquals('Bonus Referral', $ref->redeemed_bonus_name);
     }
 }

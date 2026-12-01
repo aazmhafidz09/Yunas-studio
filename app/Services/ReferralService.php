@@ -107,7 +107,7 @@ class ReferralService
      * Batch-generate referral codes automatically for all existing customers from transaksi & transaksi_gateway
      * who do not yet have an active unused referral code.
      */
-    public function generateMissingCodesForPastCustomers(?int $createdBy = null, ?int $defaultBonusId = null): int
+    public function generateMissingCodesForPastCustomers(?int $createdBy = null, ?int $defaultBonusId = null, ?string $defaultCustomBonusLabel = null): int
     {
         if (!Schema::hasTable('referral_codes')) {
             return 0;
@@ -147,6 +147,7 @@ class ReferralService
                     'owner_phone' => $normPhone,
                     'source_transaction_id' => $trx->transaction_id,
                     'referral_bonus_id' => $defaultBonusId,
+                    'custom_bonus_label' => $defaultCustomBonusLabel,
                     'is_active' => true,
                     'is_used' => false,
                     'expires_at' => null,
@@ -180,6 +181,7 @@ class ReferralService
                     'owner_phone' => $normPhone,
                     'source_gateway_id' => $gw->transaction_id,
                     'referral_bonus_id' => $defaultBonusId,
+                    'custom_bonus_label' => $defaultCustomBonusLabel,
                     'is_active' => true,
                     'is_used' => false,
                     'expires_at' => null,
@@ -274,23 +276,12 @@ class ReferralService
 
         $pinnedBonus = $referral->pinned_bonus_label;
         $bonusOptions = [];
-        if ($pinnedBonus === null && Schema::hasTable('referral_bonuses')) {
-            $bonusOptions = ReferralBonus::where('is_active', true)
-                ->orderBy('id')
-                ->get(['id', 'name', 'description'])
-                ->map(fn ($b) => [
-                    'id' => $b->id,
-                    'name' => $b->name,
-                    'description' => $b->description,
-                ])
-                ->all();
-        }
 
         return [
             'valid' => true,
             'message' => $pinnedBonus
-                ? "Kode referral valid! Bonus: {$pinnedBonus}."
-                : 'Kode referral valid! Silakan pilih bonus yang diinginkan.',
+                ? "Kode referral valid! Bonus: {$pinnedBonus} (Gratis)."
+                : 'Kode referral valid! Bonus referral (Gratis) akan diterapkan pada sesi foto Anda.',
             'referral' => $referral,
             'pinned_bonus' => $pinnedBonus,
             'bonus_options' => $bonusOptions,

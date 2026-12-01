@@ -88,6 +88,6 @@ class ReferralCode extends Model
             return $this->redeemed_bonus_name;
         }
 
-        return $this->pinned_bonus_label ?? 'Bebas Pilih Bonus';
+        return $this->pinned_bonus_label ?? 'Bonus Referral (Fleksibel)';
     }
 }

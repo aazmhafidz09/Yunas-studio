@@ -298,6 +298,18 @@
                                                 </tr>
                                             @endforeach
                                         @endif
+
+                                        {{-- Bonus Kode Referral --}}
+                                        @if($transaksi->referral_code_used)
+                                            <tr><td colspan="2" class="fw-bold text-success small border-bottom pb-1 mb-1 mt-2 d-block w-100">Bonus Kode Referral</td></tr>
+                                            <tr>
+                                                <td class="ps-2">
+                                                    <i class="bx bx-gift me-2 text-success"></i> {{ $transaksi->referral_bonus_name ?: 'Bonus Referral' }}
+                                                    <span class="badge bg-soft-success text-success ms-1">{{ $transaksi->referral_code_used }}</span>
+                                                </td>
+                                                <td class="text-end fw-bold text-success">Gratis (Rp 0)</td>
+                                            </tr>
+                                        @endif
                                     </tbody>
                                 </table>
                             </div>
