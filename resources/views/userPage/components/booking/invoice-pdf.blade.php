@@ -113,6 +113,15 @@
                 <td class="value">{{ $booking->session_time }} WIB</td>
             </tr>
 
+            @if($booking->referral_code_used)
+            <tr>
+                <td class="label">Bonus Kode Referral</td>
+                <td class="value" style="color: green;">
+                    {{ $booking->referral_bonus_name ?: 'Bonus Referral' }} (Kode: {{ $booking->referral_code_used }}) — Gratis (Rp 0)
+                </td>
+            </tr>
+            @endif
+
             <tr>
                 <td class="label">Total Pembayaran</td>
                 <td class="value total">

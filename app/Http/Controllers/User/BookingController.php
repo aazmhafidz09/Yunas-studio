@@ -101,6 +101,7 @@ class BookingController extends Controller
             'additionals.*.quantity' => 'required_with:additionals|integer|min:1',
             'referral_code' => 'nullable|string|max:40',
             'referral_bonus_id' => 'nullable|integer|exists:referral_bonuses,id',
+            'referral_bonus_name' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:500',
         ]);
 
@@ -230,6 +231,7 @@ class BookingController extends Controller
                     'used_by_phone' => $validated['phone_number'],
                     'used_gateway_id' => $transaksi->transaction_id,
                     'referral_bonus_id' => $validated['referral_bonus_id'] ?? null,
+                    'referral_bonus_name' => $validated['referral_bonus_name'] ?? null,
                 ]);
 
                 if (!$redeem['valid'] || !$redeem['referral']) {

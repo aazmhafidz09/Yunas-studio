@@ -340,6 +340,26 @@ private $processStatuses = [
         ]);
     }
 
+    public function printInvoice(string $id)
+    {
+        $this->authorizeAdmin();
+
+        $gateway = Gateway::with([
+            'packet.product',
+            'packet.additionalDefaults.additional',
+            'packet.printOptions',
+            'additionals',
+            'additionalRequests.additional',
+        ])->findOrFail($id);
+
+        $editingEstimate = app(\App\Services\EditingQueueService::class)->getReceiptEstimation($gateway);
+
+        return view('invoices.print-template', [
+            'transaksi' => $gateway,
+            'editingEstimate' => $editingEstimate,
+        ]);
+    }
+
     private function authorizeAdmin(): void
     {
         $user = auth()->user();

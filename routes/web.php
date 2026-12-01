@@ -121,6 +121,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('transaksi', TransaksiController::class);
     Route::put('/transaksi/{id}/update-status', [TransaksiController::class, 'updateStatus'])->name('transaksi.update-status');
     Route::put('/gateway/{id}/update-status', [dataGatewayController::class, 'updateStatus'])->name('gateway.update-status');
+    Route::get('/gateway/{id}/print-invoice', [dataGatewayController::class, 'printInvoice'])->name('gateway.print-invoice');
     Route::resource('gateway', dataGatewayController::class);
 
     // User Photo Gallery (Google Drive API)

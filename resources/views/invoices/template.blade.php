@@ -229,6 +229,18 @@
                 @endforeach
             @endif
 
+            @if($transaksi->referral_code_used)
+            <tr class="item" style="background-color: #f6fff8;">
+                <td>
+                    <strong>{{ $transaksi->referral_bonus_name ?: 'Bonus Referral' }}</strong>
+                    <span style="font-size: 0.8em; color: #2e7d32;">(Kode Referral: {{ $transaksi->referral_code_used }})</span>
+                </td>
+                <td style="text-align: center">1</td>
+                <td style="text-align: right; color: #2e7d32; font-weight: bold;">Gratis</td>
+                <td style="text-align: right; color: #2e7d32; font-weight: bold;">Rp 0 (Gratis)</td>
+            </tr>
+            @endif
+
             <tr class="total" style="border-top: 2px solid #eee;">
                 <td colspan="2"></td>
                 <td style="text-align: right; padding-top: 10px;">Subtotal:</td>

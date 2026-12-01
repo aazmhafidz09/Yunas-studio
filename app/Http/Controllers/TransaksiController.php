@@ -282,6 +282,7 @@ class TransaksiController extends Controller
             'payment_type'   => ['nullable', 'string', 'in:Cash,Transfer/Qris'], 
             'referral_code'  => ['nullable', 'string', 'max:40'],
             'referral_bonus_id' => ['nullable', 'integer', 'exists:referral_bonuses,id'],
+            'referral_bonus_name' => ['nullable', 'string', 'max:255'],
             'note'           => ['nullable', 'string'],
             'url_images'     => ['nullable', 'string', 'url'],
             'url_photos_result' => ['nullable', 'string', 'url'],
@@ -355,6 +356,7 @@ class TransaksiController extends Controller
                     'used_by_phone' => $validatedData['phone_number'],
                     'used_transaction_id' => $transaksi->transaction_id,
                     'referral_bonus_id' => $validatedData['referral_bonus_id'] ?? null,
+                    'referral_bonus_name' => $validatedData['referral_bonus_name'] ?? null,
                 ]);
 
                 if (!$redeem['valid'] || !$redeem['referral']) {
@@ -429,6 +431,7 @@ class TransaksiController extends Controller
             'payment_type'   => ['nullable', 'string', 'in:Cash,Transfer/Qris'], 
             'referral_code'  => ['nullable', 'string', 'max:40'],
             'referral_bonus_id' => ['nullable', 'integer', 'exists:referral_bonuses,id'],
+            'referral_bonus_name' => ['nullable', 'string', 'max:255'],
             'note'           => ['nullable', 'string'],
             'url_images'     => ['nullable', 'string', 'url'],
             'url_photos_result' => ['nullable', 'string', 'url'],
