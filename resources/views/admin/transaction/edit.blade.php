@@ -475,7 +475,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Event Listener untuk input yang mempengaruhi status
     urlInput.addEventListener('input', checkUrlStatus);
-    urlFinalInput.addEventListener('input', checkUrlStatus);
+    urlFinalInput.addEventListener('input', function () {
+        checkUrlStatus();
+        // Link hasil foto diisi & transaksi lunas -> otomatis pilih "Selesai" (server juga menerapkan ini).
+        const paid = document.querySelector('.payment-status-radio:checked')?.value === 'sudah dibayar';
+        const selesai = processSelect.querySelector('option[value="Selesai"]');
+        if (urlFinalInput.value.trim() !== '' && paid && selesai && !selesai.disabled) {
+            processSelect.value = 'Selesai';
+            checkUrlStatus();
+        }
+    });
     statusRadios.forEach(radio => radio.addEventListener('change', () => {
         togglePaymentFields();
         checkUrlStatus();

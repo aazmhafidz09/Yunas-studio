@@ -684,6 +684,13 @@ class TransaksiController extends Controller
                 $processStatus = 'Pelanggan Pilih Foto';
             }
 
+            // Link hasil foto baru diisi/diganti dan transaksi lunas -> otomatis "Selesai".
+            $oldResultUrl = trim((string) $transaksi->url_photos_result);
+            $newResultUrl = trim((string) ($validatedData['url_photos_result'] ?? ''));
+            if ($newResultUrl !== '' && $newResultUrl !== $oldResultUrl && $validatedData['status'] === 'sudah dibayar') {
+                $processStatus = 'Selesai';
+            }
+
             // Logic to preserve DP amount when switching to 'sudah dibayar'
             $newDpAmount = null;
             if ($validatedData['status'] === 'dp') {
@@ -781,9 +788,13 @@ class TransaksiController extends Controller
             if ($field === 'url_images' && !empty($value) && $transaksi->process_status === 'Pelanggan Belum Foto') {
                 $transaksi->process_status = 'Pelanggan Pilih Foto';
             }
+            $message = 'Link berhasil diperbarui.';
+            if ($field === 'url_photos_result' && $transaksi->isDirty('url_photos_result')) {
+                $message .= $this->autoSelesaiOnResultLink($transaksi);
+            }
             $this->syncEditingQueueTimestamps($transaksi);
             $transaksi->save();
-            return redirect()->back()->with('success', 'Link berhasil diperbarui.');
+            return redirect()->back()->with('success', $message);
         }
 
         $paymentTypeRule = Rule::in(array_merge(['none'], array_keys(Pembayaran::PAYMENT_TYPES)));
@@ -903,6 +914,25 @@ class TransaksiController extends Controller
     /**
      * Keep editing_queued_at and editing_completed_at aligned with process_status & result URL.
      */
+    /**
+     * Link hasil foto baru diisi/diganti -> status pengerjaan otomatis "Selesai".
+     * Aturan lama tetap: "Selesai" hanya untuk transaksi yang sudah lunas.
+     * Mengembalikan teks tambahan untuk pesan flash.
+     */
+    private function autoSelesaiOnResultLink(Transaksi $transaksi): string
+    {
+        if (empty(trim((string) $transaksi->url_photos_result)) || $transaksi->process_status === 'Selesai') {
+            return '';
+        }
+
+        if ($transaksi->status !== 'sudah dibayar') {
+            return ' Status pengerjaan belum diubah ke Selesai karena transaksi belum lunas.';
+        }
+
+        $transaksi->process_status = 'Selesai';
+        return ' Status pengerjaan otomatis menjadi Selesai.';
+    }
+
     private function syncEditingQueueTimestamps(Transaksi $transaksi): void
     {
         $hasResultUrl = !empty(trim((string) $transaksi->url_photos_result));
@@ -933,16 +963,17 @@ class TransaksiController extends Controller
         $this->authorizeAdmin();
         $transaksi = Transaksi::findOrFail($id);
 
-        // Tabel pembayaran ber-FK RESTRICT ke transaksi: riwayat uang masuk tidak boleh hilang.
-        if (Pembayaran::where('transaksi_id', $transaksi->transaction_id)->exists()) {
-            return back()->with('error', 'Transaksi ini sudah memiliki riwayat pembayaran sehingga tidak bisa dihapus. '
-                . 'Ubah status pembayaran ke "belum dibayar" bila transaksi batal (pembayaran akan ditandai void).');
-        }
-        
-        // Hapus juga data pemasukan terkait sebelum menghapus transaksi (Balance akan otomatis berkurang)
-        $this->deleteIncome($transaksi);
-        
-        $transaksi->delete();
+        DB::transaction(function () use ($transaksi) {
+            // pembayaran ber-FK RESTRICT ke transaksi, jadi riwayat pembayaran transaksi ini
+            // dihapus dulu agar uang masuk transaksi yang dihapus tidak ikut terhitung di pendapatan.
+            Pembayaran::where('transaksi_id', $transaksi->transaction_id)->delete();
+
+            // Hapus juga data pemasukan terkait (Balance otomatis berkurang lewat event Expense)
+            $this->deleteIncome($transaksi);
+
+            $transaksi->delete();
+        });
+
         return back()->with('success', 'Deleted');
     }
 
