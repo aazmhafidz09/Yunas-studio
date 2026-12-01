@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\Additional;
+use App\Services\ReferralService;
 use Xendit\Configuration;
 use Xendit\Invoice\InvoiceApi;
 use Xendit\Invoice\CreateInvoiceRequest;
@@ -98,6 +99,8 @@ class BookingController extends Controller
             'dp_amount' => 'required_if:payment_option,dp|nullable|numeric|min:50000',
             'additionals' => 'nullable|array',
             'additionals.*.quantity' => 'required_with:additionals|integer|min:1',
+            'referral_code' => 'nullable|string|max:40',
+            'referral_bonus_id' => 'nullable|integer|exists:referral_bonuses,id',
             'note' => 'nullable|string|max:500',
         ]);
 
@@ -178,7 +181,10 @@ class BookingController extends Controller
         }
         // ─────────────────────────────────────────────────────────────
         $paymentOption = $validated['payment_option'];
-        $isOnLocation  = $paymentOption === 'onLocation'; 
+        $isOnLocation  = $paymentOption === 'onLocation';
+        $referralService = app(ReferralService::class);
+        $rawReferralCode = trim((string) ($validated['referral_code'] ?? ''));
+
         DB::beginTransaction();
         try {
             $user = User::firstOrCreate(
@@ -215,6 +221,31 @@ class BookingController extends Controller
             $receiptCode = 'INV-' . Carbon::now()->format('Ymd') . '-' . $transaksi->transaction_id;
             $transaksi->receipt_code = $receiptCode;
             $transaksi->order_id = $receiptCode;
+
+            // ── Validasi & redeem kode referral (1 kali pakai, atomik) ──
+            if ($rawReferralCode !== '') {
+                $redeem = $referralService->redeemCode($rawReferralCode, [
+                    'channel' => 'online',
+                    'used_by_name' => $validated['customer_name'],
+                    'used_by_phone' => $validated['phone_number'],
+                    'used_gateway_id' => $transaksi->transaction_id,
+                    'referral_bonus_id' => $validated['referral_bonus_id'] ?? null,
+                ]);
+
+                if (!$redeem['valid'] || !$redeem['referral']) {
+                    DB::rollBack();
+                    return response()->json([
+                        'message' => $redeem['message'],
+                        'errors' => ['referral_code' => [$redeem['message']]],
+                    ], 422);
+                }
+
+                $transaksi->referral_code_id = $redeem['referral']->id;
+                $transaksi->referral_code_used = $redeem['referral']->code;
+                $transaksi->referral_bonus_name = $redeem['bonus_name'];
+                $transaksi->note = ($transaksi->note ?? '') . "\nKode Referral: {$redeem['referral']->code} (Bonus: {$redeem['bonus_name']})";
+            }
+
             $transaksi->save();
 
             // ── Simpan pengajuan additional ke booking_additional_requests (status pending) ──
@@ -229,6 +260,16 @@ class BookingController extends Controller
                         'status' => BookingAdditionalRequest::STATUS_PENDING,
                     ]);
                 }
+            }
+
+            // Otomatis buatkan kode referral untuk customer (jika booking Bayar di Lokasi langsung terkonfirmasi)
+            if ($isOnLocation) {
+                $referralService->ensureCodeForCustomer([
+                    'owner_user_id' => $user->id,
+                    'owner_name' => $validated['customer_name'],
+                    'owner_phone' => $validated['phone_number'],
+                    'source_gateway_id' => $transaksi->transaction_id,
+                ]);
             }
 
             DB::commit();
@@ -310,6 +351,7 @@ class BookingController extends Controller
     $transaksi->status = 'gagal';
     $transaksi->note   = ($transaksi->note ?? '') . ' [Gagal membuat invoice Xendit: ' . $e->getMessage() . ']';
     $transaksi->save();
+    $referralService->releaseCode($transaksi->referral_code_id);
 
     return response()->json([
         'message' => $e->getMessage()
