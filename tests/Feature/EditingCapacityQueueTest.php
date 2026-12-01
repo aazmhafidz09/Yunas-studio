@@ -358,6 +358,32 @@ class EditingCapacityQueueTest extends TestCase
         $response->assertSee('#INV/20261126/996', false);
         $response->assertSee('belum selesai diedit.', false);
         $response->assertSee('Hasilnya akan tampil di sini setelah proses editing selesai.', false);
+
+        // Overflow scenario: capacity 2/day, 3rd customer rolls over to tomorrow and sees day, date, and queue number
+        EditingCapacity::where('date_key', EditingCapacity::DEFAULT_KEY)->update(['capacity' => 2]);
+        $customer3 = $this->makeUser(3, '08120000023');
+        $trx3 = $this->makeTransaksi([
+            'user_id' => $customer3->id,
+            'phone_number' => $customer3->username,
+            'receipt_code' => 'INV/20261126/997',
+            'process_status' => 'Proses Edit',
+            'edit_selection_status' => Transaksi::EDIT_SELECTION_APPROVED,
+            'editing_queued_at' => now()->subMinutes(1),
+        ]);
+
+        $expectedTomorrowDayDate = app(EditingQueueService::class)->formatDayDate(Carbon::tomorrow());
+
+        $overflowResponse = $this->withoutExceptionHandling()
+            ->actingAs($customer3)
+            ->get(route('user.foto.index', [
+                'transaksi_id' => $trx3->transaction_id,
+                'type' => 'result',
+            ]));
+
+        $overflowResponse->assertStatus(200);
+        $overflowResponse->assertSee('Karena antrian editing hari ini sudah penuh', false);
+        $overflowResponse->assertSee($expectedTomorrowDayDate, false);
+        $overflowResponse->assertSee('antrian ke - 1', false);
     }
 
     public function test_submit_and_withdraw_photo_selection_updates_editing_queue_automatically(): void

@@ -178,6 +178,7 @@ class EditingQueueService
                 'estimated_date' => $cursorDate->copy(),
                 'estimated_date_string' => $dateStr,
                 'estimated_date_label' => $this->formatDateLabel($cursorDate, $today),
+                'estimated_day_date' => $this->formatDayDate($cursorDate),
                 'day_slot' => $daySlot,
                 'day_capacity' => $cursorCapacity,
                 'is_today' => $cursorDate->isSameDay($today),
@@ -243,6 +244,8 @@ class EditingQueueService
             'next_overall_queue_number' => $nextOverallQueueNumber,
             'next_estimated_date' => $nextEstimatedDate,
             'next_estimated_date_label' => $this->formatDateLabel($nextEstimatedDate, $today),
+            'next_estimated_day_date' => $this->formatDayDate($nextEstimatedDate),
+            'next_is_today' => $nextEstimatedDate->isSameDay($today),
             'next_day_slot' => $nextDaySlot,
             'next_day_capacity' => $nextDayCapacity,
             'by_transaction_id' => $byTransactionId,
@@ -310,20 +313,27 @@ class EditingQueueService
         ];
     }
 
+    public function formatDayDate(Carbon $date): string
+    {
+        $formatted = $date->format('d') . ' ' . $this->indonesianMonthShort($date) . ' ' . $date->format('Y');
+
+        return $this->indonesianDayName($date) . ", {$formatted}";
+    }
+
     public function formatDateLabel(Carbon $date, ?Carbon $today = null): string
     {
         $today = ($today ? $today->copy() : Carbon::today())->startOfDay();
-        $formatted = $date->format('d') . ' ' . $this->indonesianMonthShort($date) . ' ' . $date->format('Y');
+        $dayDate = $this->formatDayDate($date);
 
         if ($date->isSameDay($today)) {
-            return "Hari Ini ({$formatted})";
+            return "Hari Ini ({$dayDate})";
         }
 
         if ($date->isSameDay($today->copy()->addDay())) {
-            return "Besok ({$formatted})";
+            return "Besok ({$dayDate})";
         }
 
-        return $this->indonesianDayName($date) . ", {$formatted}";
+        return $dayDate;
     }
 
     private function indonesianDayName(Carbon $date): string
