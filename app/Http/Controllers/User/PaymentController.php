@@ -8,6 +8,8 @@ use App\Models\Transaksi;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Balance;
+use App\Services\ReferralService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -81,6 +83,7 @@ class PaymentController extends Controller
                 if ($transaksi->status !== 'gagal') {
                     $transaksi->status = 'gagal';
                     $transaksi->save();
+                    app(ReferralService::class)->releaseCode($transaksi->referral_code_id);
                     Log::info("Transaksi {$orderId} dibatalkan — slot dikembalikan.");
                 }
                 return response()->json(['message' => 'Payment cancelled.']);
@@ -91,8 +94,29 @@ class PaymentController extends Controller
                 return response()->json(['message' => 'Not paid.']);
             }
 
+            // Waktu bayar menurut Xendit (ISO 8601, biasanya UTC) -> Asia/Jakarta.
+            $paidAt = $this->parseXenditPaidAt($payload['paid_at'] ?? null);
+
+            // ── Booking sudah dilunasi di kasir (Lunasi Booking Online) ──
+            // Uang online yang masuk belakangan TIDAK boleh dicatat sebagai income kedua.
+            // Tandai perlu_review agar admin memutuskan refund / koreksi secara manual.
+            $linkedTransaksi = Transaksi::where('gateway_id', $transaksi->transaction_id)->first();
+            if ($linkedTransaksi) {
+                $transaksi->status = 'perlu_review';
+                $transaksi->paid_at = $paidAt;
+                $transaksi->note = ($transaksi->note ?? '')
+                    . " [PENTING: Pembayaran online Rp{$paidAmount} diterima setelah booking {$orderId}"
+                    . " dilunasi di kasir ({$linkedTransaksi->receipt_code}). Perlu review admin — kemungkinan refund.]";
+                $transaksi->save();
+                Log::warning("Transaksi {$orderId}: dibayar online setelah dilunasi di kasir ({$linkedTransaksi->receipt_code}). Perlu review.");
+                return response()->json(['message' => 'Already settled at cashier; flagged for review.']);
+            }
+
             // ── Pembayaran BERHASIL ──
-            DB::transaction(function () use ($transaksi, $paymentMethod, $paidAmount, $orderId) {
+            DB::transaction(function () use ($transaksi, $paymentMethod, $paidAmount, $orderId, $paidAt) {
+                // Catat waktu bayar untuk semua hasil (termasuk perlu_review) — uangnya sudah masuk.
+                $transaksi->paid_at = $paidAt;
+
 
                 // ── Deteksi pembayaran yang datang TERLAMBAT ──
                 // Kasus: transaksi ini sudah lebih dulu ditandai 'gagal'
@@ -108,7 +132,7 @@ class PaymentController extends Controller
                 // untuk direview manual oleh admin (refund atau reschedule),
                 // bukan diproses otomatis.
                 if ($transaksi->status === 'gagal') {
-                    $conflict = Gateway::where('id', '!=', $transaksi->id)
+                    $conflict = Gateway::where('transaction_id', '!=', $transaksi->transaction_id)
                         ->where('session_date', $transaksi->session_date)
                         ->where('session_time', $transaksi->session_time)
                         ->whereNotIn('status', ['gagal'])
@@ -144,6 +168,14 @@ class PaymentController extends Controller
                 } else {
                     $this->deleteIncome($transaksi);
                 }
+
+                // Otomatis buatkan kode referral untuk customer setelah pembayaran terkonfirmasi
+                app(ReferralService::class)->ensureCodeForCustomer([
+                    'owner_user_id' => $transaksi->user_id,
+                    'owner_name' => $transaksi->customer_name,
+                    'owner_phone' => $transaksi->phone_number,
+                    'source_gateway_id' => $transaksi->transaction_id,
+                ]);
             });
 
             return response()->json(['message' => 'OK']);
@@ -206,7 +238,7 @@ class PaymentController extends Controller
         abort(404, 'Order ID not found.');
     }
 
-    $transaksi = Gateway::with(['packet.product'])
+    $transaksi = Gateway::with(['packet.product', 'additionalRequests.additional'])
         ->where('order_id', $orderId)
         ->first();
 
@@ -253,6 +285,21 @@ private function buildWhatsappMessage(Gateway $transaksi): string
         $sisa = $transaksi->total_price - $transaksi->dp_amount;
         $lines[] = "DP Dibayar: Rp" . number_format($transaksi->dp_amount, 0, ',', '.');
         $lines[] = "Sisa Pembayaran: Rp" . number_format($sisa, 0, ',', '.');
+    }
+
+    if ($transaksi->additionalRequests && $transaksi->additionalRequests->isNotEmpty()) {
+        $lines[] = "";
+        $lines[] = "Pengajuan Tambahan Ekstra (Menunggu Approval Admin):";
+        foreach ($transaksi->additionalRequests as $req) {
+            $addName = $req->additional?->name ?? 'Tambahan';
+            $addSub = number_format($req->subtotal, 0, ',', '.');
+            $lines[] = "- {$req->quantity}x {$addName} (Rp{$addSub})";
+        }
+    }
+
+    if (!empty($transaksi->referral_code_used)) {
+        $bonusLabel = $transaksi->referral_bonus_name ?: 'Bonus Referral';
+        $lines[] = "Kode Referral: {$transaksi->referral_code_used} (Bonus: {$bonusLabel})";
     }
 
     if ($transaksi->customer_note) {
@@ -342,6 +389,22 @@ private function buildWhatsappMessage(Gateway $transaksi): string
         if ($expense) {
             $expense->delete();
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // HELPER — paid_at dari payload Xendit, dikonversi ke Asia/Jakarta.
+    // Payload tidak valid / kosong -> now().
+    // ═══════════════════════════════════════════════════════════════════
+    private function parseXenditPaidAt($value): Carbon
+    {
+        if (is_string($value) && trim($value) !== '') {
+            try {
+                return Carbon::parse($value)->setTimezone('Asia/Jakarta');
+            } catch (\Throwable $e) {
+                Log::warning("Xendit Webhook: paid_at tidak valid ({$value}), pakai now()");
+            }
+        }
+        return now('Asia/Jakarta');
     }
 
     // ═══════════════════════════════════════════════════════════════════

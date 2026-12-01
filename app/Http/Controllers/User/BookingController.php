@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
+use App\Models\BookingAdditionalRequest;
 use App\Models\Gateway;
 use App\Models\Packet;
 use App\Models\Transaksi;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\Additional;
+use App\Services\ReferralService;
 use Xendit\Configuration;
 use Xendit\Invoice\InvoiceApi;
 use Xendit\Invoice\CreateInvoiceRequest;
@@ -97,6 +99,9 @@ class BookingController extends Controller
             'dp_amount' => 'required_if:payment_option,dp|nullable|numeric|min:50000',
             'additionals' => 'nullable|array',
             'additionals.*.quantity' => 'required_with:additionals|integer|min:1',
+            'referral_code' => 'nullable|string|max:40',
+            'referral_bonus_id' => 'nullable|integer|exists:referral_bonuses,id',
+            'referral_bonus_name' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:500',
         ]);
 
@@ -129,14 +134,17 @@ class BookingController extends Controller
         }
 
         // ── Validasi skema pembayaran ──────────────────────────────────
+        // Catatan: Tambahan ekstra (additional) memerlukan approval admin terlebih dahulu,
+        // sehingga tagihan awal hanya menghitung harga paket. Biaya additional baru ditambahkan
+        // ke total_price saat admin melakukan Approve.
         $paymentOption = $validated['payment_option'];
         $dpAmountInput = $paymentOption === 'dp' ? (float) $validated['dp_amount'] : null;
-        $grandTotal = (float) $packet->price + $additionalsTotal;
+        $grandTotal = (float) $packet->price;
 
         if ($paymentOption === 'dp' && $dpAmountInput > $grandTotal) {
             return response()->json([
-                'message' => 'Jumlah DP tidak boleh melebihi total harga (paket + tambahan).',
-                'errors' => ['dp_amount' => ['DP melebihi total harga.']],
+                'message' => 'Jumlah DP tidak boleh melebihi harga paket (item tambahan menunggu persetujuan admin).',
+                'errors' => ['dp_amount' => ['DP melebihi harga paket.']],
             ], 422);
         }
 
@@ -174,7 +182,10 @@ class BookingController extends Controller
         }
         // ─────────────────────────────────────────────────────────────
         $paymentOption = $validated['payment_option'];
-        $isOnLocation  = $paymentOption === 'onLocation'; 
+        $isOnLocation  = $paymentOption === 'onLocation';
+        $referralService = app(ReferralService::class);
+        $rawReferralCode = trim((string) ($validated['referral_code'] ?? ''));
+
         DB::beginTransaction();
         try {
             $user = User::firstOrCreate(
@@ -211,18 +222,56 @@ class BookingController extends Controller
             $receiptCode = 'INV-' . Carbon::now()->format('Ymd') . '-' . $transaksi->transaction_id;
             $transaksi->receipt_code = $receiptCode;
             $transaksi->order_id = $receiptCode;
+
+            // ── Validasi & redeem kode referral (1 kali pakai, atomik) ──
+            if ($rawReferralCode !== '') {
+                $redeem = $referralService->redeemCode($rawReferralCode, [
+                    'channel' => 'online',
+                    'used_by_name' => $validated['customer_name'],
+                    'used_by_phone' => $validated['phone_number'],
+                    'used_gateway_id' => $transaksi->transaction_id,
+                    'referral_bonus_id' => $validated['referral_bonus_id'] ?? null,
+                    'referral_bonus_name' => $validated['referral_bonus_name'] ?? null,
+                ]);
+
+                if (!$redeem['valid'] || !$redeem['referral']) {
+                    DB::rollBack();
+                    return response()->json([
+                        'message' => $redeem['message'],
+                        'errors' => ['referral_code' => [$redeem['message']]],
+                    ], 422);
+                }
+
+                $transaksi->referral_code_id = $redeem['referral']->id;
+                $transaksi->referral_code_used = $redeem['referral']->code;
+                $transaksi->referral_bonus_name = $redeem['bonus_name'];
+                $transaksi->note = ($transaksi->note ?? '') . "\nKode Referral: {$redeem['referral']->code} (Bonus: {$redeem['bonus_name']})";
+            }
+
             $transaksi->save();
 
-            // ── Sync additional ke pivot, harga diambil dari DB ─────────
+            // ── Simpan pengajuan additional ke booking_additional_requests (status pending) ──
+            // Admin harus approve/reject terlebih dahulu sebelum biaya ditambahkan ke total transaksi.
             if (!empty($additionalsInput)) {
-                $syncData = [];
                 foreach ($additionalsInput as $id => $details) {
-                    $syncData[$id] = [
-                        'quantity' => $details['quantity'],
+                    BookingAdditionalRequest::create([
+                        'transaction_id' => $transaksi->transaction_id,
+                        'additional_id' => $id,
+                        'quantity' => (int) $details['quantity'],
                         'price' => $additionalModels[$id]->price,
-                    ];
+                        'status' => BookingAdditionalRequest::STATUS_PENDING,
+                    ]);
                 }
-                $transaksi->additionals()->sync($syncData);
+            }
+
+            // Otomatis buatkan kode referral untuk customer (jika booking Bayar di Lokasi langsung terkonfirmasi)
+            if ($isOnLocation) {
+                $referralService->ensureCodeForCustomer([
+                    'owner_user_id' => $user->id,
+                    'owner_name' => $validated['customer_name'],
+                    'owner_phone' => $validated['phone_number'],
+                    'source_gateway_id' => $transaksi->transaction_id,
+                ]);
             }
 
             DB::commit();
@@ -237,13 +286,17 @@ class BookingController extends Controller
 
         // Bayar di lokasi: booking sudah tersimpan, tidak perlu Xendit
         if ($paymentOption === 'onLocation') {
-    return response()->json([
-        'success'      => true,
-        'message'      => 'Booking berhasil dibuat. Pembayaran dilakukan di lokasi.',
-        'redirect_url' => route('payment.success', ['order_id' => $receiptCode]),
-        'order_id'     => $receiptCode,
-    ]);
-}
+            $msg = !empty($additionalsInput)
+                ? 'Booking berhasil dibuat. Pengajuan tambahan ekstra Anda sedang menunggu persetujuan admin.'
+                : 'Booking berhasil dibuat. Pembayaran dilakukan di lokasi.';
+            return response()->json([
+                'success'                 => true,
+                'message'                 => $msg,
+                'redirect_url'            => route('payment.success', ['order_id' => $receiptCode]),
+                'order_id'                => $receiptCode,
+                'has_pending_additionals' => !empty($additionalsInput),
+            ]);
+        }
         // ── Bagian Xendit dipisah DI LUAR DB transaction ──────────────
         // (transaksi sudah ter-commit di atas; kalau Xendit gagal di sini,
         // transaksi tetap tersimpan dengan status 'belum dibayar' — user
@@ -265,18 +318,6 @@ class BookingController extends Controller
                     'category' => 'Service',
                 ],
             ];
-
-            if ($paymentOption === 'full') {
-                foreach ($additionalsInput as $id => $details) {
-                    $model = $additionalModels[$id];
-                    $itemDetails[] = [
-                        'name' => $model->name,
-                        'quantity' => (int) $details['quantity'],
-                        'price' => (int) $model->price,
-                        'category' => 'Additional',
-                    ];
-                }
-            }
 
             $invoiceApi = new InvoiceApi();
             $createInvoiceRequest = new \Xendit\Invoice\CreateInvoiceRequest([
@@ -312,6 +353,7 @@ class BookingController extends Controller
     $transaksi->status = 'gagal';
     $transaksi->note   = ($transaksi->note ?? '') . ' [Gagal membuat invoice Xendit: ' . $e->getMessage() . ']';
     $transaksi->save();
+    $referralService->releaseCode($transaksi->referral_code_id);
 
     return response()->json([
         'message' => $e->getMessage()
@@ -385,13 +427,15 @@ class BookingController extends Controller
             'packet.product',
             'packet.printOptions',
             'additionals',
+            'additionalRequests.additional',
         ])
             ->where('order_id', $order_id)
             ->firstOrFail();
 
         $transaksi = $booking;
+        $editingEstimate = app(\App\Services\EditingQueueService::class)->getReceiptEstimation($transaksi);
 
-        $pdf = Pdf::loadView('invoices.template', compact('transaksi'))
+        $pdf = Pdf::loadView('invoices.template', compact('transaksi', 'editingEstimate'))
             ->setPaper('a4', 'portrait');
 
         $fileName = str_replace('/', '-', $booking->order_id);

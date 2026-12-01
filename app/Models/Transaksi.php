@@ -24,12 +24,16 @@ class Transaksi extends Model
         'total_price',
         'dp_amount',
         'discount',
+        'referral_code_id',
+        'referral_code_used',
+        'referral_bonus_name',
         'note',
         'url_images',
         'url_photos_result',
         'select_edit_photo',
         'select_print_photo',
         'order_id',
+        'gateway_id',
         'session_date',
         'session_time',
     ];
@@ -37,6 +41,8 @@ class Transaksi extends Model
     protected $casts = [
         'edit_selection_submitted_at' => 'datetime',
         'edit_selection_reviewed_at' => 'datetime',
+        'editing_queued_at' => 'datetime',
+        'editing_completed_at' => 'datetime',
     ];
 
     // Review state of the customer's "photos to edit" selection (column edit_selection_status)
@@ -67,6 +73,16 @@ class Transaksi extends Model
     public function packet()
     {
         return $this->belongsTo(Packet::class);
+    }
+
+    public function pembayaran()
+    {
+        return $this->hasMany(Pembayaran::class, 'transaksi_id', 'transaction_id');
+    }
+
+    public function gateway()
+    {
+        return $this->belongsTo(Gateway::class, 'gateway_id', 'transaction_id');
     }
 
     public function additionals()

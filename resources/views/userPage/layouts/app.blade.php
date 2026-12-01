@@ -96,8 +96,13 @@
 
     @stack('scripts')
 
-    @laravelPwa
-    @pwaUpdateNotifier
+    <script src="{{ asset('pwa-install.js') }}"></script>
+    <script src="{{ asset('background-sync.js') }}"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+        }
+    </script>
     @pwaInstallButton
 </body>
 

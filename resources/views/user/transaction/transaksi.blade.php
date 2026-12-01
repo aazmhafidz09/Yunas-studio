@@ -220,7 +220,7 @@
                         <div class="invoice-content" id="invoiceContent{{ $transaksi->transaction_id }}">
                             <div class="invoice-header text-center"><div class="mb-3"><img src="{{ URL::asset('/assets/images/yunas_dark.png') }}" alt="logo" class="invoice-logo"/></div><p class="text-muted mb-0">Jalan Lingkar Selatan, Sukabumi</p></div>
                             <div class="p-4">
-                                <div class="row"><div class="col-md-6"><h5 class="font-size-16">Billed To:</h5><p class="mb-1">{{ $transaksi->customer_name }}</p>@if($transaksi->phone_number)<p class="mb-1 text-muted">{{ $transaksi->phone_number }}</p>@endif</div><div class="col-md-6 text-md-end"><h5 class="font-size-16">Invoice Details:</h5><p class="mb-1"><strong>Invoice #:</strong> {{ $transaksi->receipt_code }}</p><p class="mb-1"><strong>Transaction Date:</strong> {{ $transaksi->created_at->format('d M Y, H:i') }}</p><p class="mb-1"><strong>Payment Status:</strong> {{ ucwords($transaksi->status) }}</p><p class="mb-1"><strong>Process Status:</strong> {{ $transaksi->process_status }}</p></div></div>
+                                <div class="row"><div class="col-md-6"><h5 class="font-size-16">Billed To:</h5><p class="mb-1">{{ $transaksi->customer_name }}</p>@if($transaksi->phone_number)<p class="mb-1 text-muted">{{ $transaksi->phone_number }}</p>@endif</div><div class="col-md-6 text-md-end"><h5 class="font-size-16">Invoice Details:</h5><p class="mb-1"><strong>Invoice #:</strong> {{ $transaksi->receipt_code }}</p><p class="mb-1"><strong>Transaction Date:</strong> {{ $transaksi->created_at->format('d M Y, H:i') }}</p><p class="mb-1"><strong>Payment Status:</strong> {{ ucwords($transaksi->status) }}</p><p class="mb-1"><strong>Process Status:</strong> {{ $transaksi->process_status }}</p>@php $userModalEditEst = app(\App\Services\EditingQueueService::class)->getReceiptEstimation($transaksi, $editingQueueSchedule ?? null); @endphp<p class="mb-1"><strong>Estimasi Hasil Edit:</strong> {{ $userModalEditEst['label'] }}</p></div></div>
                                 <div class="py-2 mt-3"><h3 class="font-size-15 fw-bold">Order Summary</h3></div>
                                 <div class="table-responsive">
                                     <table class="table table-nowrap">
@@ -276,6 +276,19 @@
                                                         <td class="text-end">Rp {{ number_format($additional->pivot->price * $additional->pivot->quantity, 0, ',', '.') }}</td>
                                                     </tr>
                                                 @endforeach 
+                                            @endif
+                                            @if($transaksi->referral_code_used)
+                                                <tr><td colspan="5" class="pt-3 pb-0"><strong class="text-success small"><i class="mdi mdi-ticket-percent-outline me-1"></i>Bonus Kode Referral:</strong></td></tr>
+                                                <tr class="bg-light">
+                                                    <td><i class="mdi mdi-gift-outline text-success"></i></td>
+                                                    <td>
+                                                        <h5 class="font-size-15 mb-0 text-dark">{{ $transaksi->referral_bonus_name ?: 'Bonus Referral' }}</h5>
+                                                        <span class="badge bg-soft-success text-success font-size-11">Kode: {{ $transaksi->referral_code_used }}</span>
+                                                    </td>
+                                                    <td class="text-end text-success fw-semibold">Gratis</td>
+                                                    <td class="text-center">1</td>
+                                                    <td class="text-end text-success fw-bold">Rp 0 <small class="fw-normal">(Gratis)</small></td>
+                                                </tr>
                                             @endif
                                         </tbody>
                                     </table>

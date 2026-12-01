@@ -118,6 +118,23 @@
                         <span>Reschedule</span>
                     </a>
                 </li>
+
+                @if(Auth::user()->isAdmin() || Auth::user()->isKasir())
+                    @php
+                        $pendingAdditionalApprovals = \Illuminate\Support\Facades\Schema::hasTable('booking_additional_requests')
+                            ? \App\Models\BookingAdditionalRequest::where('status', 'pending')->count()
+                            : 0;
+                    @endphp
+                    <li>
+                        <a href="{{ route('booking-additionals.index') }}" class="waves-effect {{ request()->routeIs('booking-additionals.*') ? 'active' : '' }}" title="Approval Tambahan Booking">
+                            <i class="uil-clipboard-notes"></i>
+                            @if($pendingAdditionalApprovals > 0)
+                                <span class="badge rounded-pill bg-warning float-end">{{ $pendingAdditionalApprovals }}</span>
+                            @endif
+                            <span>Approval Additional</span>
+                        </a>
+                    </li>
+                @endif
                 
                 <li>
                     <a href="{{url('gateway')}}" class="waves-effect">
@@ -125,6 +142,27 @@
                         <span>Payment Gateway</span>
                     </a>
                 </li>
+
+                @if(Auth::user()->isAdmin() || Auth::user()->isKasir())
+                    <li>
+                        <a href="{{ route('editing-capacity.index') }}" class="waves-effect {{ request()->routeIs('editing-capacity.*') ? 'active' : '' }}" title="Kapasitas Editing Per Hari">
+                            <i class="uil-sliders-v-alt"></i>
+                            <span>Kapasitas Editing</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{{ route('promos.index') }}" class="waves-effect {{ request()->routeIs('promos.*') ? 'active' : '' }}" title="Bagikan Promo ke Pelanggan">
+                            <i class="uil-megaphone"></i>
+                            <span>Bagikan Promo</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{{ route('referrals.index') }}" class="waves-effect {{ request()->routeIs('referrals.*') ? 'active' : '' }}" title="Kelola Kode Referral Pelanggan">
+                            <i class="uil-ticket"></i>
+                            <span>Kode Referral</span>
+                        </a>
+                    </li>
+                @endif
             </ul>
         </div>
         <!-- Sidebar -->

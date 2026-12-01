@@ -110,7 +110,7 @@
                                     <div class="mb-3">
                                         <label class="form-label d-block mb-2">Tipe Pembayaran</label>
                                         <div class="pt-2">
-                                            @foreach(['Cash', 'Transfer/Qris'] as $type)
+                                            @foreach(array_keys(\App\Models\Pembayaran::PAYMENT_TYPES) as $type)
                                                 <div class="form-check form-check-inline">
                                                     <input type="radio" id="payment_type_{{ $loop->iteration }}" name="payment_type" value="{{ $type }}" class="form-check-input payment-type-radio" {{ old('payment_type', $transaksi->payment_type) == $type ? 'checked' : '' }}>
                                                     <label class="form-check-label" for="payment_type_{{ $loop->iteration }}">
@@ -119,6 +119,15 @@
                                                 </div>
                                             @endforeach
                                         </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label for="paid_at" class="form-label">Tanggal Bayar</label>
+                                        <input type="datetime-local" class="form-control form-control-sm @error('paid_at') is-invalid @enderror" id="paid_at" name="paid_at"
+                                               value="{{ old('paid_at', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->format('Y-m-d\TH:i') }}">
+                                        <small class="text-muted">Dipakai bila ada pembayaran baru yang tercatat dari perubahan ini. Lebih dari 7 hari lalu hanya admin.</small>
+                                        @error('paid_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                     </div>
                                 </div>
                             </div>
@@ -466,7 +475,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Event Listener untuk input yang mempengaruhi status
     urlInput.addEventListener('input', checkUrlStatus);
-    urlFinalInput.addEventListener('input', checkUrlStatus);
+    urlFinalInput.addEventListener('input', function () {
+        checkUrlStatus();
+        // Link hasil foto diisi & transaksi lunas -> otomatis pilih "Selesai" (server juga menerapkan ini).
+        const paid = document.querySelector('.payment-status-radio:checked')?.value === 'sudah dibayar';
+        const selesai = processSelect.querySelector('option[value="Selesai"]');
+        if (urlFinalInput.value.trim() !== '' && paid && selesai && !selesai.disabled) {
+            processSelect.value = 'Selesai';
+            checkUrlStatus();
+        }
+    });
     statusRadios.forEach(radio => radio.addEventListener('change', () => {
         togglePaymentFields();
         checkUrlStatus();

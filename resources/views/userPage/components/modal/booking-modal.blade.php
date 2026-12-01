@@ -103,19 +103,6 @@ Perubahan dari versi sebelumnya:
                                 Nomor tidak valid. Gunakan format 08xxxxxxxxxx.
                             </div>
                         </div>
-
-                        <div class="col-12">
-                            <label class="bm-label" for="b_note">
-                                Catatan / Keterangan <span class="bm-optional">(opsional)</span>
-                            </label>
-                            <textarea class="bm-input bm-textarea" id="b_note" rows="3" maxlength="500"
-                                placeholder="Contoh: jumlah orang, tema/konsep foto, permintaan khusus, dll."
-                                oninput="bookingOnNoteInput()"></textarea>
-                            <div class="bm-note-meta">
-                                <small class="text-muted">Catatan akan dibaca oleh tim kami sebelum sesi foto.</small>
-                                <small class="text-muted" id="b_note_counter">0/500</small>
-                            </div>
-                        </div>
                     </div>
 
                     <div class="d-grid mt-4">
@@ -244,12 +231,10 @@ Perubahan dari versi sebelumnya:
                         <div class="col-12">
                             <label class="bm-label">Tambahan Ekstra (Opsional)</label>
 
-                            <div id="b-extra-additionals-list" class="mb-2"></div>
-
                             <div class="bm-input-group" style="gap:8px;">
                                 <select id="add_additional_select" class="bm-select">
                                     <option value="">Pilih tambahan...</option>
-                                    @foreach($all_additionals as $additional)
+                                    @foreach($all_additionals ?? [] as $additional)
                                         <option value="{{ $additional->id }}" data-name="{{ $additional->name }}"
                                             data-price="{{ $additional->price }}">
                                             {{ $additional->name }} (Rp
@@ -262,8 +247,54 @@ Perubahan dari versi sebelumnya:
                                     <i class="mdi mdi-plus"></i> Tambah
                                 </button>
                             </div>
+                            <div id="b-extra-additionals-list" class="mt-2"></div>
+                            <small class="text-muted d-block mt-1">
+                                <i class="mdi mdi-shield-check-outline text-warning me-1"></i>
+                                Pengajuan tambahan ekstra memerlukan persetujuan (approve/reject) admin terlebih dahulu sebelum ditambahkan ke total tagihan.
+                            </small>
                         </div>
                         {{-- /Tambahan Ekstra --}}
+
+                        {{-- ── Kode Referral (Opsional) ── --}}
+                        <div class="col-12">
+                            <label class="bm-label" for="b_referral_code">
+                                Kode Referral <span class="bm-optional">(opsional)</span>
+                            </label>
+                            <div class="bm-input-group" style="gap:8px;">
+                                <input type="text"
+                                       class="bm-input text-uppercase"
+                                       id="b_referral_code"
+                                       maxlength="40"
+                                       placeholder="Masukkan kode referral (contoh: YNS-BUDI-48K2)"
+                                       autocomplete="off">
+                                <button type="button"
+                                        class="bm-btn-secondary"
+                                        style="white-space:nowrap;"
+                                        id="btn-check-referral"
+                                        onclick="bookingValidateReferral()">
+                                    <i class="mdi mdi-ticket-percent-outline me-1"></i> Cek Kode
+                                </button>
+                                <button type="button"
+                                        class="bm-btn-secondary d-none"
+                                        style="white-space:nowrap;color:#dc3545;border-color:#f5c2c7;"
+                                        id="btn-clear-referral"
+                                        onclick="bookingClearReferral()">
+                                    <i class="mdi mdi-close"></i>
+                                </button>
+                            </div>
+                            <div id="b-referral-feedback" class="mt-2 d-none"></div>
+                            <div id="b-referral-bonus-wrap" class="mt-2 d-none">
+                                <label class="bm-label mb-1" for="b_referral_bonus_id">
+                                    Pilih Bonus Referral <span class="bm-required">*</span>
+                                </label>
+                                <select id="b_referral_bonus_id" class="bm-select"></select>
+                            </div>
+                            <small class="text-muted d-block mt-1">
+                                <i class="mdi mdi-gift-outline text-primary me-1"></i>
+                                Punya kode referral dari sesi foto sebelumnya atau teman? Masukkan untuk mendapatkan bonus (1 kali pakai, berlaku kapan saja).
+                            </small>
+                        </div>
+                        {{-- /Kode Referral --}}
 
                         {{-- ── Metode Pembayaran ── --}}
                         <div class="col-12">
@@ -326,6 +357,19 @@ Perubahan dari versi sebelumnya:
                             <small class="text-muted d-block mt-1" id="b-dp-remaining-hint"></small>
                         </div>
 
+                        <div class="col-12">
+                            <label class="bm-label" for="b_note">
+                                Catatan / Keterangan <span class="bm-optional">(opsional)</span>
+                            </label>
+                            <textarea class="bm-input bm-textarea" id="b_note" rows="3" maxlength="500"
+                                placeholder="Contoh: jumlah orang, tema/konsep foto, permintaan khusus, dll."
+                                oninput="bookingOnNoteInput()"></textarea>
+                            <div class="bm-note-meta">
+                                <small class="text-muted">Catatan akan dibaca oleh tim kami sebelum sesi foto.</small>
+                                <small class="text-muted" id="b_note_counter">0/500</small>
+                            </div>
+                        </div>
+
                         <div class="col-12 d-none" id="booking-price-summary">
                             <div class="bm-price-summary">
                                 <div>
@@ -385,6 +429,10 @@ Perubahan dari versi sebelumnya:
                                 <tr id="confirm_additionals_row" class="d-none">
                                     <td class="bm-tbl-label align-top">Tambahan</td>
                                     <td class="bm-tbl-value" id="confirm_additionals">-</td>
+                                </tr>
+                                <tr id="confirm_referral_row" class="d-none">
+                                    <td class="bm-tbl-label align-top">Kode Referral</td>
+                                    <td class="bm-tbl-value" id="confirm_referral">-</td>
                                 </tr>
                                 <tr>
                                     <td class="bm-tbl-label">Tanggal</td>
@@ -1276,6 +1324,140 @@ JAVASCRIPT — IIFE UTAMA
         'use strict';
 
         const productPackets = {!! json_encode($packets) !!};
+        let _appliedReferral = null;
+
+        window.bookingValidateReferral = async function () {
+            const inputEl = document.getElementById('b_referral_code');
+            const feedbackEl = document.getElementById('b-referral-feedback');
+            const bonusWrap = document.getElementById('b-referral-bonus-wrap');
+            const bonusSelect = document.getElementById('b_referral_bonus_id');
+            const checkBtn = document.getElementById('btn-check-referral');
+            const clearBtn = document.getElementById('btn-clear-referral');
+
+            const rawCode = (inputEl?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+            if (inputEl) inputEl.value = rawCode;
+
+            if (!rawCode) {
+                _appliedReferral = null;
+                if (feedbackEl) feedbackEl.classList.add('d-none');
+                if (bonusWrap) bonusWrap.classList.add('d-none');
+                if (clearBtn) clearBtn.classList.add('d-none');
+                return true;
+            }
+
+            if (checkBtn) {
+                checkBtn.disabled = true;
+                checkBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Cek...';
+            }
+
+            try {
+                const res = await fetch('{{ route("booking.validate-referral") }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                    body: JSON.stringify({ code: rawCode }),
+                });
+                const data = await res.json();
+
+                if (!res.ok || !data.valid) {
+                    _appliedReferral = null;
+                    if (bonusWrap) bonusWrap.classList.add('d-none');
+                    if (clearBtn) clearBtn.classList.remove('d-none');
+                    if (feedbackEl) {
+                        feedbackEl.className = 'alert alert-danger py-2 px-3 mb-0 small rounded-3';
+                        feedbackEl.innerHTML = `<i class="mdi mdi-alert-circle-outline me-1"></i>${data.message || 'Kode referral tidak valid.'}`;
+                        feedbackEl.classList.remove('d-none');
+                    }
+                    return false;
+                }
+
+                _appliedReferral = {
+                    code: data.referral.code,
+                    owner_name: data.referral.owner_name || '',
+                    pinned_bonus: data.referral.pinned_bonus || null,
+                    bonus_options: data.bonus_options || [],
+                };
+
+                if (clearBtn) clearBtn.classList.remove('d-none');
+                if (feedbackEl) {
+                    const bonusInfo = _appliedReferral.pinned_bonus
+                        ? `Bonus: <strong>${_appliedReferral.pinned_bonus}</strong> (Gratis)`
+                        : (_appliedReferral.bonus_options.length > 0
+                            ? 'Silakan pilih bonus referral di bawah.'
+                            : 'Bonus referral <strong>(Gratis)</strong> diterapkan.');
+                    feedbackEl.className = 'alert alert-success py-2 px-3 mb-0 small rounded-3';
+                    feedbackEl.innerHTML = `<i class="mdi mdi-check-circle-outline me-1"></i>Kode <strong>${_appliedReferral.code}</strong> valid! ${bonusInfo}`;
+                    feedbackEl.classList.remove('d-none');
+                }
+
+                if (!_appliedReferral.pinned_bonus && _appliedReferral.bonus_options.length > 0 && bonusWrap && bonusSelect) {
+                    bonusSelect.innerHTML = '';
+                    _appliedReferral.bonus_options.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b.id !== null && typeof b.id !== 'undefined' ? String(b.id) : '';
+                        opt.dataset.name = b.name || '';
+                        opt.textContent = b.name + (b.description ? ' — ' + b.description : '');
+                        bonusSelect.appendChild(opt);
+                    });
+                    bonusWrap.classList.remove('d-none');
+                } else if (bonusWrap) {
+                    bonusWrap.classList.add('d-none');
+                }
+
+                return true;
+            } catch (err) {
+                _appliedReferral = null;
+                if (feedbackEl) {
+                    feedbackEl.className = 'alert alert-danger py-2 px-3 mb-0 small rounded-3';
+                    feedbackEl.innerHTML = '<i class="mdi mdi-alert-circle-outline me-1"></i>Gagal memeriksa kode referral. Silakan coba lagi.';
+                    feedbackEl.classList.remove('d-none');
+                }
+                return false;
+            } finally {
+                if (checkBtn) {
+                    checkBtn.disabled = false;
+                    checkBtn.innerHTML = '<i class="mdi mdi-ticket-percent-outline me-1"></i> Cek Kode';
+                }
+            }
+        };
+
+        window.bookingClearReferral = function () {
+            _appliedReferral = null;
+            const inputEl = document.getElementById('b_referral_code');
+            const feedbackEl = document.getElementById('b-referral-feedback');
+            const bonusWrap = document.getElementById('b-referral-bonus-wrap');
+            const clearBtn = document.getElementById('btn-clear-referral');
+            if (inputEl) inputEl.value = '';
+            if (feedbackEl) { feedbackEl.classList.add('d-none'); feedbackEl.innerHTML = ''; }
+            if (bonusWrap) bonusWrap.classList.add('d-none');
+            if (clearBtn) clearBtn.classList.add('d-none');
+        };
+
+        document.getElementById('b_referral_code')?.addEventListener('input', function () {
+            const current = this.value.trim().toUpperCase().replace(/\s+/g, '');
+            if (_appliedReferral && _appliedReferral.code !== current) {
+                _appliedReferral = null;
+                document.getElementById('b-referral-feedback')?.classList.add('d-none');
+                document.getElementById('b-referral-bonus-wrap')?.classList.add('d-none');
+            }
+        });
+
+        function getSelectedReferralBonus() {
+            if (!_appliedReferral) return { id: null, name: null };
+            if (_appliedReferral.pinned_bonus) {
+                return { id: null, name: _appliedReferral.pinned_bonus };
+            }
+            const sel = document.getElementById('b_referral_bonus_id');
+            if (sel && sel.options.length > 0 && sel.selectedIndex >= 0) {
+                const opt = sel.options[sel.selectedIndex];
+                const parsedId = sel.value && /^\d+$/.test(sel.value) ? Number(sel.value) : null;
+                return { id: parsedId, name: opt?.dataset?.name || opt?.textContent || 'Bonus Referral' };
+            }
+            return { id: null, name: 'Bonus Referral' };
+        }
 
         const formatRp = (n) =>
             new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(n);
@@ -1335,7 +1517,23 @@ JAVASCRIPT — IIFE UTAMA
         };
 
         // ── Step navigation ───────────────────────────────────────────────
-        window.bookingNextStep = function (step) {
+        window.bookingNextStep = async function (step) {
+            // Jika user sudah memilih item di dropdown tambahan namun belum menekan tombol Tambah,
+            // otomatis masukkan ke daftar tambahan sebelum pindah ke Step 3.
+            if (step === 3 && typeof window.bookingAddAdditional === 'function') {
+                const addSel = document.getElementById('add_additional_select');
+                if (addSel && addSel.value) {
+                    window.bookingAddAdditional();
+                }
+            }
+            // Jika user mengisi kode referral tapi belum menekan Cek Kode, validasi dulu sebelum ke Step 3
+            if (step === 3) {
+                const refInputVal = (document.getElementById('b_referral_code')?.value || '').trim();
+                if (refInputVal && (!_appliedReferral || _appliedReferral.code !== refInputVal.toUpperCase().replace(/\s+/g, ''))) {
+                    const okRef = await window.bookingValidateReferral();
+                    if (!okRef) return;
+                }
+            }
             if (step > 1 && !validateStep(step - 1)) return;
 
             [1, 2, 3].forEach(i => {
@@ -1451,6 +1649,7 @@ JAVASCRIPT — IIFE UTAMA
 
         function renderAdditionalsList() {
             const list = document.getElementById('b-extra-additionals-list');
+            if (!list) return;
             list.innerHTML = '';
 
             Object.values(_selectedAdditionals).forEach(item => {
@@ -1458,16 +1657,16 @@ JAVASCRIPT — IIFE UTAMA
                 div.className = 'b-extra-item';
                 div.dataset.id = item.id;
                 div.innerHTML = `
-                    <div>
+                    <div style="flex:1; min-width:0;">
                         <p class="b-extra-item-name">${item.name}</p>
-                        <p class="b-extra-item-price">${formatRp(item.price)} / item</p>
+                        <p class="b-extra-item-price">${formatRp(item.price)} / item &middot; Subtotal ${formatRp(item.price * item.qty)} <span class="badge bg-warning text-dark ms-1" style="font-size:10px;">Menunggu Approval</span></p>
                     </div>
                     <div class="b-extra-item-qty">
                         <button type="button" class="b-qty-btn" data-action="dec">−</button>
                         <span class="b-qty-val">${item.qty}</span>
                         <button type="button" class="b-qty-btn" data-action="inc">+</button>
                     </div>
-                    <button type="button" class="b-extra-remove" data-action="remove">
+                    <button type="button" class="b-extra-remove" data-action="remove" title="Hapus">
                         <i class="mdi mdi-close"></i>
                     </button>
                 `;
@@ -1479,16 +1678,17 @@ JAVASCRIPT — IIFE UTAMA
 
         window.bookingAddAdditional = function () {
             const sel = document.getElementById('add_additional_select');
+            if (!sel) return;
             const opt = sel.options[sel.selectedIndex];
             if (!opt || !opt.value) return;
 
-            const id = opt.value;
+            const id = String(opt.value);
             if (_selectedAdditionals[id]) {
                 _selectedAdditionals[id].qty += 1;
             } else {
                 _selectedAdditionals[id] = {
                     id,
-                    name: opt.dataset.name,
+                    name: opt.dataset.name || opt.textContent.trim(),
                     price: parseFloat(opt.dataset.price) || 0,
                     qty: 1,
                 };
@@ -1497,9 +1697,15 @@ JAVASCRIPT — IIFE UTAMA
             renderAdditionalsList();
         };
 
-        document.getElementById('add-additional-btn').addEventListener('click', bookingAddAdditional);
+        document.getElementById('add_additional_select')?.addEventListener('change', function () {
+            if (this.value) {
+                window.bookingAddAdditional();
+            }
+        });
 
-        document.getElementById('b-extra-additionals-list').addEventListener('click', function (e) {
+        document.getElementById('add-additional-btn')?.addEventListener('click', window.bookingAddAdditional);
+
+        document.getElementById('b-extra-additionals-list')?.addEventListener('click', function (e) {
             const btn = e.target.closest('button');
             if (!btn) return;
             const row = btn.closest('.b-extra-item');
@@ -1517,11 +1723,11 @@ JAVASCRIPT — IIFE UTAMA
         });
 
         // ── Helper pembayaran (Full / DP) ─────────────────────────────────
-        // getTotalPrice() = harga paket + total semua tambahan ekstra
+        // getTotalPrice() = harga paket saja (tambahan ekstra menunggu persetujuan admin)
         function getTotalPrice() {
             const packetSel = document.getElementById('b_packet_id');
             const packetPrice = parseFloat(packetSel.options[packetSel.selectedIndex]?.dataset.price) || 0;
-            return packetPrice + getAdditionalsTotal();
+            return packetPrice;
         }
 
         function getPaymentType() {
@@ -1556,7 +1762,7 @@ JAVASCRIPT — IIFE UTAMA
             summary.classList.remove('d-none');
 
             const extrasTotal = getAdditionalsTotal();
-            const extrasNote = extrasTotal > 0 ? `Termasuk tambahan ${formatRp(extrasTotal)}` : '';
+            const extrasNote = extrasTotal > 0 ? `+ Estimasi tambahan ${formatRp(extrasTotal)} (menunggu persetujuan admin)` : '';
 
             if (getPaymentType() === 'dp') {
                 const dp = getDpAmount();
@@ -1681,10 +1887,23 @@ JAVASCRIPT — IIFE UTAMA
             if (additionalsList.length > 0) {
                 document.getElementById('confirm_additionals').innerHTML = additionalsList
                     .map(a => `${a.qty}x ${a.name} (${formatRp(a.price * a.qty)})`)
-                    .join('<br>');
+                    .join('<br>') + '<br><small class="text-warning fw-semibold">⏳ Menunggu persetujuan admin</small>';
                 additionalsRow.classList.remove('d-none');
             } else {
                 additionalsRow.classList.add('d-none');
+            }
+
+            // ── Kode Referral ──
+            const referralRow = document.getElementById('confirm_referral_row');
+            if (_appliedReferral) {
+                const chosenBonus = getSelectedReferralBonus();
+                document.getElementById('confirm_referral').innerHTML =
+                    `<span class="badge bg-success-subtle text-success fw-semibold">${_appliedReferral.code}</span> `
+                    + `<span class="badge bg-success text-white fw-semibold">Gratis (Rp 0)</span>`
+                    + (chosenBonus.name ? `<br><small class="text-success fw-semibold">🎁 Bonus: ${chosenBonus.name}</small>` : '');
+                referralRow?.classList.remove('d-none');
+            } else {
+                referralRow?.classList.add('d-none');
             }
 
             // ── Metode pembayaran ──
@@ -1735,6 +1954,7 @@ JAVASCRIPT — IIFE UTAMA
                 additionalsPayload[a.id] = { quantity: a.qty };
             });
 
+            const chosenBonus = getSelectedReferralBonus();
             const payload = {
                 customer_name: document.getElementById('b_customer_name').value.trim(),
                 phone_number: document.getElementById('b_phone_number').value.trim(),
@@ -1745,6 +1965,9 @@ JAVASCRIPT — IIFE UTAMA
                 payment_option: getPaymentType(),
                 dp_amount: getPaymentType() === 'dp' ? getDpAmount() : null,
                 additionals: additionalsPayload,
+                referral_code: _appliedReferral ? _appliedReferral.code : null,
+                referral_bonus_id: chosenBonus.id,
+                referral_bonus_name: chosenBonus.name,
                 note: document.getElementById('b_note').value.trim() || null,
             };
 
@@ -1843,9 +2066,10 @@ JAVASCRIPT — IIFE UTAMA
                 packetSelect.disabled = true;
             }
 
-            // Reset tambahan ekstra
+            // Reset tambahan ekstra & kode referral
             _selectedAdditionals = {};
             document.getElementById('b-extra-additionals-list').innerHTML = '';
+            if (window.bookingClearReferral) window.bookingClearReferral();
 
             document.getElementById('booking-preselect-banner')?.classList.add('d-none');
             document.getElementById('booking-price-summary')?.classList.add('d-none');

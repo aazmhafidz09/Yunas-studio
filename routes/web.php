@@ -11,6 +11,7 @@ use App\Http\Controllers\User\PacketController as UserPacketController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\User\ProductController as UserProductController;
 use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\ExpenseExportController;
 use App\Http\Controllers\ExpenseCategoryController;
 use App\Http\Controllers\TransaksiController;
 use App\Http\Controllers\TransaksiExportController;
@@ -25,6 +26,11 @@ use App\Http\Controllers\RescheduleController;
 use App\Http\Controllers\User\PhotoController;
 use App\Http\Controllers\User\AccountController;
 use App\Http\Controllers\PhotoSelectionController;
+use App\Http\Controllers\EditingCapacityController;
+use App\Http\Controllers\PromoController;
+use App\Http\Controllers\GeminiPromoController;
+use App\Http\Controllers\BookingAdditionalApprovalController;
+use App\Http\Controllers\ReferralController;
  
 
 
@@ -56,6 +62,8 @@ Route::post('/jadwal/reschedule', [RescheduleRequestController::class, 'reschedu
         ->name('booking.download.pdf');
     Route::get('/booking/available-slots', [BookingController::class, 'availableSlots'])
     ->name('booking.available-slots');
+    Route::post('/booking/validate-referral', [ReferralController::class, 'validateCode'])
+        ->name('booking.validate-referral');
 
     //galeri
     Route::get('/galeri', [GaleriController::class, 'index'])->name('galeri');
@@ -99,6 +107,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/packets/{packet}/print-options/{print_size}', [PacketController::class, 'removePrintOption'])->name('packets.removePrintOption');
 
     // Expense
+    Route::get('/expenses-export', [ExpenseExportController::class, 'export'])->name('expenses.export');
     Route::resource('expenses', ExpenseController::class);
     Route::put('/expenses/{expense}/toggle-payment', [ExpenseController::class, 'togglePayment'])->name('expenses.toggle-payment');
     Route::post('/expenses/{expense}/partial-payment', [ExpenseController::class, 'makePartialPayment'])->name('expenses.partial-payment');
@@ -109,9 +118,12 @@ Route::middleware(['auth'])->group(function () {
 
     // Transaksi
     Route::get('/transaksi-export', [TransaksiExportController::class, 'export'])->name('transaksi.export');
+    Route::get('/transaksi/booking-online/search', [TransaksiController::class, 'searchGateway'])->name('transaksi.gateway.search');
+    Route::post('/transaksi/booking-online/lunasi', [TransaksiController::class, 'linkGateway'])->name('transaksi.gateway.link');
     Route::resource('transaksi', TransaksiController::class);
     Route::put('/transaksi/{id}/update-status', [TransaksiController::class, 'updateStatus'])->name('transaksi.update-status');
     Route::put('/gateway/{id}/update-status', [dataGatewayController::class, 'updateStatus'])->name('gateway.update-status');
+    Route::get('/gateway/{id}/print-invoice', [dataGatewayController::class, 'printInvoice'])->name('gateway.print-invoice');
     Route::resource('gateway', dataGatewayController::class);
 
     // User Photo Gallery (Google Drive API)
@@ -127,6 +139,36 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/pilihan-foto/{transaksi}/approve', [PhotoSelectionController::class, 'approve'])->name('photo-selections.approve');
     Route::post('/pilihan-foto/{transaksi}/reject', [PhotoSelectionController::class, 'reject'])->name('photo-selections.reject');
     Route::post('/pilihan-foto/{transaksi}/reopen', [PhotoSelectionController::class, 'reopen'])->name('photo-selections.reopen');
+
+    // Admin: kapasitas editing per hari & antrian editing
+    Route::get('/kapasitas-editing', [EditingCapacityController::class, 'index'])->name('editing-capacity.index');
+    Route::put('/kapasitas-editing/default', [EditingCapacityController::class, 'updateDefault'])->name('editing-capacity.update-default');
+    Route::post('/kapasitas-editing/date', [EditingCapacityController::class, 'storeDateOverride'])->name('editing-capacity.store-date');
+    Route::delete('/kapasitas-editing/date/{editingCapacity}', [EditingCapacityController::class, 'destroyDateOverride'])->name('editing-capacity.destroy-date');
+
+    // Admin: bagikan promo ke WhatsApp pelanggan dari data transaksi
+    Route::get('/bagikan-promo', [PromoController::class, 'index'])->name('promos.index');
+    Route::post('/bagikan-promo', [PromoController::class, 'store'])->name('promos.store');
+    Route::put('/bagikan-promo/{promo}', [PromoController::class, 'update'])->name('promos.update');
+    Route::patch('/bagikan-promo/{promo}/toggle', [PromoController::class, 'toggleStatus'])->name('promos.toggle');
+    Route::get('/bagikan-promo/{promo}/recipients', [PromoController::class, 'recipients'])->name('promos.recipients');
+    Route::delete('/bagikan-promo/{promo}', [PromoController::class, 'destroy'])->name('promos.destroy');
+    Route::post('/bagikan-promo/log-share', [PromoController::class, 'logShare'])->name('promos.log-share');
+    Route::post('/bagikan-promo/ai/generate', [GeminiPromoController::class, 'generate'])->name('promos.ai.generate');
+    Route::post('/bagikan-promo/ai/settings', [GeminiPromoController::class, 'saveSettings'])->name('promos.ai.settings');
+    Route::post('/bagikan-promo/ai/models', [GeminiPromoController::class, 'listModels'])->name('promos.ai.models');
+    Route::delete('/bagikan-promo/ai/settings', [GeminiPromoController::class, 'deleteKey'])->name('promos.ai.delete-key');
+
+    // Admin: manajemen kode referral & pilihan bonus
+    Route::get('/kode-referral', [ReferralController::class, 'index'])->name('referrals.index');
+    Route::post('/kode-referral', [ReferralController::class, 'storeCode'])->name('referrals.store');
+    Route::post('/kode-referral/generate', [ReferralController::class, 'generateFromTransactions'])->name('referrals.generate');
+    Route::patch('/kode-referral/{referralCode}/toggle', [ReferralController::class, 'toggleCode'])->name('referrals.toggle');
+    Route::delete('/kode-referral/{referralCode}', [ReferralController::class, 'destroyCode'])->name('referrals.destroy');
+    Route::post('/kode-referral/bonuses', [ReferralController::class, 'storeBonus'])->name('referrals.bonuses.store');
+    Route::put('/kode-referral/bonuses/{referralBonus}', [ReferralController::class, 'updateBonus'])->name('referrals.bonuses.update');
+    Route::patch('/kode-referral/bonuses/{referralBonus}/toggle', [ReferralController::class, 'toggleBonus'])->name('referrals.bonuses.toggle');
+    Route::delete('/kode-referral/bonuses/{referralBonus}', [ReferralController::class, 'destroyBonus'])->name('referrals.bonuses.destroy');
 
 
     Route::prefix('transaksi/{transaksi}')->name('transaksi.')->group(function () {
@@ -154,6 +196,11 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/reschedule', [RescheduleController::class, 'index'])->name('view-reschedule');
         Route::post('/reschedule/{id}/approve', [RescheduleController::class, 'approve'])->name('reschedule.approve');
         Route::post('/reschedule/{id}/reject', [RescheduleController::class, 'reject'])->name('reschedule.reject');
+
+    // Admin: approve / reject pengajuan tambahan ekstra (additional) pada booking
+        Route::get('/booking-additionals', [BookingAdditionalApprovalController::class, 'index'])->name('booking-additionals.index');
+        Route::post('/booking-additionals/{bookingAdditionalRequest}/approve', [BookingAdditionalApprovalController::class, 'approve'])->name('booking-additionals.approve');
+        Route::post('/booking-additionals/{bookingAdditionalRequest}/reject', [BookingAdditionalApprovalController::class, 'reject'])->name('booking-additionals.reject');
 });
 
 

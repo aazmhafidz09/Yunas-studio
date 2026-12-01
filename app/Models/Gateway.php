@@ -24,6 +24,9 @@ class Gateway extends Model
         'total_price',
         'dp_amount',
         'discount',
+        'referral_code_id',
+        'referral_code_used',
+        'referral_bonus_name',
         'note',
         'url_images',
         'url_photos_result',
@@ -33,6 +36,34 @@ class Gateway extends Model
         'session_date',
         'session_time',
     ];
+
+    protected $casts = [
+        'paid_at' => 'datetime',
+    ];
+
+    /** Status yang tidak bisa dilunasi dari kasir sebelum ditinjau admin di Payment Gateway. */
+    public const STATUS_NOT_PAYABLE = ['perlu_review'];
+
+    /** Nominal yang sudah dibayar online (DP / lunas). 0 jika belum ada pembayaran online. */
+    public function getOnlinePaidAmountAttribute(): float
+    {
+        if ($this->status === 'sudah dibayar') {
+            return (float) $this->total_price;
+        }
+        if ($this->status === 'dp' && (float) $this->dp_amount > 0) {
+            return (float) $this->dp_amount;
+        }
+        return 0.0;
+    }
+
+    /**
+     * Waktu uang online masuk: paid_at dari webhook Xendit; data lama (sebelum
+     * kolom paid_at ada) fallback ke updated_at.
+     */
+    public function getOnlinePaidAtAttribute()
+    {
+        return $this->paid_at ?? $this->updated_at ?? $this->created_at;
+    }
 
     /**
      * Catatan yang ditulis pelanggan saat booking online.
@@ -72,6 +103,11 @@ class Gateway extends Model
         return $this->belongsToMany(Additional::class, 'additional_transaksi', 'transaksi_id', 'additional_id')
             ->withPivot('quantity', 'price')
             ->withTimestamps();
+    }
+
+    public function additionalRequests()
+    {
+        return $this->hasMany(BookingAdditionalRequest::class, 'transaction_id', 'transaction_id');
     }
 
     public function selectedPhotos()

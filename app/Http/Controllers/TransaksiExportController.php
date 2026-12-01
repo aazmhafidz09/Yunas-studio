@@ -41,7 +41,7 @@ class TransaksiExportController extends Controller
         $end = Carbon::parse($request->end_date)->endOfDay();
 
         // Same date column as the transaction list filter (created_at)
-        $transactions = Transaksi::with(['packet.product', 'additionals'])
+        $transactions = Transaksi::with(['packet.product', 'additionals', 'pembayaran' => fn ($q) => $q->aktif()->orderBy('paid_at')])
             ->whereBetween('created_at', [$start, $end])
             ->orderBy('created_at')
             ->get();
@@ -51,7 +51,7 @@ class TransaksiExportController extends Controller
         $sheet->setTitle('Transaksi');
 
         $headers = [
-            'No', 'Tanggal Transaksi', 'No. Nota', 'Nama Pelanggan', 'No. HP', 'Produk', 'Paket',
+            'No', 'Tanggal Transaksi', 'Tanggal DP', 'Tanggal Lunas', 'No. Nota', 'Nama Pelanggan', 'No. HP', 'Produk', 'Paket',
             'Tanggal Sesi', 'Jam Sesi', 'Additional', 'Diskon', 'Total Harga', 'Dibayar', 'Sisa Tagihan',
             'Status Pembayaran', 'Status Pengerjaan', 'Catatan',
         ];
@@ -94,9 +94,17 @@ class TransaksiExportController extends Controller
                 ->map(fn ($a) => $a->name . ' x' . ($a->pivot->quantity ?? 1))
                 ->implode(', ');
 
+            $dpDates = $trx->pembayaran->where('jenis', 'dp')
+                ->map(fn ($p) => $p->paid_at->format('d/m/Y H:i'))->implode(', ');
+            $lunas = $trx->status === 'sudah dibayar'
+                ? $trx->pembayaran->whereIn('jenis', ['pelunasan', 'penuh'])->sortByDesc('paid_at')->first()
+                : null;
+
             $sheet->fromArray([
                 $i + 1,
                 $trx->created_at?->format('d/m/Y H:i'),
+                $dpDates,
+                $lunas?->paid_at->format('d/m/Y H:i') ?? '',
                 $trx->receipt_code,
                 $trx->customer_name,
                 $trx->phone_number,
@@ -115,7 +123,7 @@ class TransaksiExportController extends Controller
             ], null, "A{$row}");
 
             // Keep phone numbers as text so leading zeros are preserved
-            $sheet->setCellValueExplicit("E{$row}", (string) $trx->phone_number, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("G{$row}", (string) $trx->phone_number, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
             $row++;
         }
 
@@ -127,29 +135,29 @@ class TransaksiExportController extends Controller
 
         // Totals row
         $sheet->setCellValue("A{$row}", 'TOTAL (' . $transactions->count() . ' transaksi)');
-        $sheet->mergeCells("A{$row}:K{$row}");
-        $sheet->setCellValue("L{$row}", $totals['total']);
-        $sheet->setCellValue("M{$row}", $totals['paid']);
-        $sheet->setCellValue("N{$row}", $totals['remaining']);
+        $sheet->mergeCells("A{$row}:M{$row}");
+        $sheet->setCellValue("N{$row}", $totals['total']);
+        $sheet->setCellValue("O{$row}", $totals['paid']);
+        $sheet->setCellValue("P{$row}", $totals['remaining']);
         $sheet->getStyle("A{$row}:{$lastCol}{$row}")->applyFromArray([
             'font' => ['bold' => true],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'EEF0F7']],
         ]);
 
         // Formatting
-        $sheet->getStyle("K" . ($headerRow + 1) . ":N{$row}")
+        $sheet->getStyle("M" . ($headerRow + 1) . ":P{$row}")
             ->getNumberFormat()->setFormatCode('"Rp" #,##0');
         $sheet->getStyle("A{$headerRow}:{$lastCol}{$row}")->getBorders()->getAllBorders()
             ->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('D0D4E0');
-        $sheet->getStyle("J" . ($headerRow + 1) . ":J{$row}")->getAlignment()->setWrapText(true);
-        $sheet->getStyle("Q" . ($headerRow + 1) . ":Q{$row}")->getAlignment()->setWrapText(true);
+        $sheet->getStyle("L" . ($headerRow + 1) . ":L{$row}")->getAlignment()->setWrapText(true);
+        $sheet->getStyle("S" . ($headerRow + 1) . ":S{$row}")->getAlignment()->setWrapText(true);
         $sheet->getStyle("A" . ($headerRow + 1) . ":{$lastCol}{$row}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
 
         foreach (range(1, count($headers)) as $col) {
             $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($col))->setAutoSize(true);
         }
-        $sheet->getColumnDimension('J')->setAutoSize(false)->setWidth(40);
-        $sheet->getColumnDimension('Q')->setAutoSize(false)->setWidth(40);
+        $sheet->getColumnDimension('L')->setAutoSize(false)->setWidth(40);
+        $sheet->getColumnDimension('S')->setAutoSize(false)->setWidth(40);
         $sheet->freezePane('A' . ($headerRow + 1));
         $sheet->setAutoFilter("A{$headerRow}:{$lastCol}" . max($headerRow, $row - 1));
 

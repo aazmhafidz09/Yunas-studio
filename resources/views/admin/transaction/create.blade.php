@@ -93,7 +93,7 @@
                                     <div class="mb-3">
                                         <label class="form-label d-block mb-2">Tipe Pembayaran</label>
                                         <div class="pt-2">
-                                            @foreach(['Cash', 'Transfer/Qris'] as $type)
+                                            @foreach(array_keys(\App\Models\Pembayaran::PAYMENT_TYPES) as $type)
                                                 <div class="form-check form-check-inline">
                                                     <input type="radio" id="payment_type_{{ $loop->iteration }}" name="payment_type" value="{{ $type }}" class="form-check-input payment-type-radio" {{ old('payment_type') == $type ? 'checked' : '' }}>
                                                     <label class="form-check-label" for="payment_type_{{ $loop->iteration }}">
@@ -102,6 +102,15 @@
                                                 </div>
                                             @endforeach
                                         </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label for="paid_at" class="form-label">Tanggal Bayar</label>
+                                        <input type="datetime-local" class="form-control form-control-sm @error('paid_at') is-invalid @enderror" id="paid_at" name="paid_at"
+                                               value="{{ old('paid_at', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->format('Y-m-d\TH:i') }}">
+                                        <small class="text-muted">Dipakai bila ada pembayaran baru yang tercatat dari perubahan ini. Lebih dari 7 hari lalu hanya admin.</small>
+                                        @error('paid_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                     </div>
                                 </div>
                             </div>
@@ -171,6 +180,34 @@
                         </div>
 
                         <hr>
+                        <h5 class="section-title"><i class="mdi mdi-ticket-percent-outline text-primary me-1"></i> Kode Referral (Opsional)</h5>
+                        <div class="row mb-3">
+                            <div class="col-md-8">
+                                <label for="referral_code_input" class="form-label">Kode Referral Pelanggan</label>
+                                <div class="input-group">
+                                    <input type="text"
+                                           class="form-control text-uppercase"
+                                           id="referral_code_input"
+                                           name="referral_code"
+                                           value="{{ old('referral_code') }}"
+                                           maxlength="40"
+                                           placeholder="Contoh: YNS-BUDI-48K2"
+                                           autocomplete="off">
+                                    <button class="btn btn-outline-primary" type="button" id="btn-check-offline-referral">
+                                        <i class="mdi mdi-check-decagram-outline me-1"></i>Cek Kode
+                                    </button>
+                                </div>
+                                <div id="offline-referral-feedback" class="mt-2 d-none"></div>
+                                <div id="offline-referral-bonus-wrap" class="mt-2 d-none">
+                                    <label for="offline_referral_bonus_id" class="form-label fw-semibold">Pilih Bonus Referral</label>
+                                    <select id="offline_referral_bonus_id" name="referral_bonus_id" class="form-select"></select>
+                                    <input type="hidden" id="offline_referral_bonus_name" name="referral_bonus_name" value="{{ old('referral_bonus_name') }}">
+                                </div>
+                                <small class="text-muted d-block mt-1">Kode berlaku 1 kali pakai (online maupun offline) tanpa batas waktu.</small>
+                            </div>
+                        </div>
+
+                        <hr>
                         <h5 class="section-title"><i class="mdi mdi-pencil-outline text-primary me-1"></i> Catatan Transaksi</h5>
                         <div class="mb-3">
                             <textarea class="form-control" id="note" name="note" rows="3" placeholder="Tambahkan catatan internal untuk transaksi ini...">{{ old('note') }}</textarea>
@@ -191,6 +228,10 @@
                                 <tr><td class="border-0">Subtotal :</td><td id="summary-subtotal" class="text-end fw-bold border-0">Rp 0</td></tr>
                                 <tr><td class="border-0 pt-0">Diskon :</td><td id="summary-discount" class="border-0 pt-0 text-end text-danger">- Rp 0</td></tr>
 
+                                <tr id="summary-referral-row" style="display: none;">
+                                    <td class="text-success fw-semibold">Kode Referral :</td>
+                                    <td id="summary-referral-text" class="text-end text-success fw-semibold">-</td>
+                                </tr>
                                 <tr class="bg-light" id="summary-total-row">
                                     <th class="fs-5">Total Harga :</th>
                                     <th id="summary-total-price" class="text-end fs-5">Rp 0</th>
@@ -459,6 +500,120 @@
             // Initialize form
             togglePaymentFields();
             updateSummary();
+
+            // Validasi AJAX Kode Referral (Offline Kasir)
+            const refInput = document.getElementById('referral_code_input');
+            const refCheckBtn = document.getElementById('btn-check-offline-referral');
+            const refFeedback = document.getElementById('offline-referral-feedback');
+            const refBonusWrap = document.getElementById('offline-referral-bonus-wrap');
+            const refBonusSelect = document.getElementById('offline_referral_bonus_id');
+            const refBonusNameInput = document.getElementById('offline_referral_bonus_name');
+            const summaryRefRow = document.getElementById('summary-referral-row');
+            const summaryRefText = document.getElementById('summary-referral-text');
+
+            async function checkOfflineReferral() {
+                const code = (refInput?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+                if (refInput) refInput.value = code;
+                if (!code) {
+                    refFeedback?.classList.add('d-none');
+                    refBonusWrap?.classList.add('d-none');
+                    if (refBonusNameInput) refBonusNameInput.value = '';
+                    if (summaryRefRow) summaryRefRow.style.display = 'none';
+                    return;
+                }
+
+                if (refCheckBtn) {
+                    refCheckBtn.disabled = true;
+                    refCheckBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Cek...';
+                }
+
+                try {
+                    const res = await fetch('{{ route("booking.validate-referral") }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        },
+                        body: JSON.stringify({ code }),
+                    });
+                    const data = await res.json();
+
+                    if (!res.ok || !data.valid) {
+                        refBonusWrap?.classList.add('d-none');
+                        if (refBonusNameInput) refBonusNameInput.value = '';
+                        if (summaryRefRow) summaryRefRow.style.display = 'none';
+                        if (refFeedback) {
+                            refFeedback.className = 'alert alert-danger py-2 px-3 mb-0 small';
+                            refFeedback.innerHTML = `<i class="mdi mdi-alert-circle-outline me-1"></i>${data.message || 'Kode referral tidak valid.'}`;
+                            refFeedback.classList.remove('d-none');
+                        }
+                        return;
+                    }
+
+                    const pinnedBonus = data.referral.pinned_bonus;
+                    const bonusOptions = data.bonus_options || [];
+
+                    if (refFeedback) {
+                        const bonusInfo = pinnedBonus
+                            ? `Bonus: <strong>${pinnedBonus}</strong> (Gratis)`
+                            : (bonusOptions.length > 0
+                                ? 'Silakan pilih bonus referral di bawah.'
+                                : 'Bonus referral <strong>(Gratis)</strong> diterapkan.');
+                        refFeedback.className = 'alert alert-success py-2 px-3 mb-0 small';
+                        refFeedback.innerHTML = `<i class="mdi mdi-check-circle-outline me-1"></i>Kode <strong>${data.referral.code}</strong> valid! ${bonusInfo}`;
+                        refFeedback.classList.remove('d-none');
+                    }
+
+                    if (!pinnedBonus && bonusOptions.length > 0 && refBonusWrap && refBonusSelect) {
+                        refBonusSelect.innerHTML = '';
+                        bonusOptions.forEach(b => {
+                            const opt = document.createElement('option');
+                            opt.value = b.id !== null && typeof b.id !== 'undefined' ? String(b.id) : '';
+                            opt.dataset.name = b.name || '';
+                            opt.textContent = b.name + (b.description ? ' — ' + b.description : '');
+                            refBonusSelect.appendChild(opt);
+                        });
+                        refBonusWrap.classList.remove('d-none');
+                    } else if (refBonusWrap) {
+                        refBonusWrap.classList.add('d-none');
+                        if (refBonusSelect) refBonusSelect.innerHTML = '';
+                    }
+
+                    const updateOfflineRefSummary = () => {
+                        const bonusLabel = pinnedBonus
+                            || refBonusSelect?.options[refBonusSelect.selectedIndex]?.dataset?.name
+                            || 'Bonus Referral';
+                        if (refBonusNameInput) {
+                            refBonusNameInput.value = pinnedBonus ? '' : bonusLabel;
+                        }
+                        if (!summaryRefRow || !summaryRefText) return;
+                        summaryRefText.innerHTML = `${data.referral.code}<br><small>${bonusLabel}</small>`;
+                        summaryRefRow.style.display = '';
+                    };
+
+                    if (refBonusSelect) {
+                        refBonusSelect.onchange = updateOfflineRefSummary;
+                    }
+                    updateOfflineRefSummary();
+                } catch (err) {
+                    if (refFeedback) {
+                        refFeedback.className = 'alert alert-danger py-2 px-3 mb-0 small';
+                        refFeedback.textContent = 'Gagal memeriksa kode referral.';
+                        refFeedback.classList.remove('d-none');
+                    }
+                } finally {
+                    if (refCheckBtn) {
+                        refCheckBtn.disabled = false;
+                        refCheckBtn.innerHTML = '<i class="mdi mdi-check-decagram-outline me-1"></i>Cek Kode';
+                    }
+                }
+            }
+
+            refCheckBtn?.addEventListener('click', checkOfflineReferral);
+            if (refInput && refInput.value.trim() !== '') {
+                checkOfflineReferral();
+            }
         });
     </script>
 @endsection

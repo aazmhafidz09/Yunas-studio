@@ -242,22 +242,30 @@
         </div>
     
         <div class="col">
-    <div class="card mini-stats-wid">
+    <div class="card mini-stats-wid" role="button" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#todayPaymentsModal" title="Klik untuk lihat rincian pembayaran hari ini">
         <div class="card-body">
             <div class="d-flex">
                 <div class="flex-grow-1">
-                    <p class="text-muted fw-medium mb-1">Pendapatan Bersih − DP</p>
-                    <span class="badge bg-primary-subtle text-primary mb-2">Hari Ini</span>
+                    <p class="text-muted fw-medium mb-1">Pendapatan Hari Ini</p>
+                    <span class="badge bg-primary-subtle text-primary mb-2">Uang masuk {{ now()->format('d M') }}</span>
                     <h4 class="mb-0 text-primary">
-                        <span class="amount-container" data-amount="Rp {{ number_format($todayNetMinusDp, 0, ',', '.') }}">
-                            <span class="amount-value amount-hidden">Rp {{ number_format($todayNetMinusDp, 0, ',', '.') }}</span>
+                        <span class="amount-container" data-amount="Rp {{ number_format($todayRevenue, 0, ',', '.') }}">
+                            <span class="amount-value amount-hidden">Rp {{ number_format($todayRevenue, 0, ',', '.') }}</span>
                             <i class="bx bx-hide toggle-amount-visibility" title="Tampilkan/Sembunyikan Nominal"></i>
                         </span>
                     </h4>
                     <p class="text-muted mb-0 font-size-12 mt-1">
-                        Lunas Rp {{ number_format($todaySudahDibayar, 0, ',', '.') }} ({{ $countTodaySudahDibayar }})
-                        − DP Rp {{ number_format($todayDp, 0, ',', '.') }} ({{ $countTodayDp }})
+                        @foreach (['dp' => 'DP', 'pelunasan' => 'Pelunasan', 'penuh' => 'Penuh'] as $jenisKey => $jenisLabel)
+                            {{ $jenisLabel }} Rp {{ number_format($todayRevenueByJenis[$jenisKey]->total ?? 0, 0, ',', '.') }} ({{ $todayRevenueByJenis[$jenisKey]->n ?? 0 }}){{ !$loop->last ? ' ·' : '' }}
+                        @endforeach
                     </p>
+                    @if ($todayRevenueByMetode->isNotEmpty())
+                        <p class="text-muted mb-0 font-size-12">
+                            @foreach ($todayRevenueByMetode as $m)
+                                {{ \App\Models\Pembayaran::metodeLabel($m->metode) }} Rp {{ number_format($m->total, 0, ',', '.') }}{{ !$loop->last ? ' ·' : '' }}
+                            @endforeach
+                        </p>
+                    @endif
                 </div>
                 <div class="flex-shrink-0 align-self-center">
                     <i class="bx bx-calculator font-size-24 text-primary"></i>
@@ -385,6 +393,7 @@
                         <div class="col-md-12">
                             <div class="d-flex flex-wrap gap-2 mb-3">
                                 <a href="{{ route('transaksi.create') }}" class="btn btn-success waves-effect waves-light"><i class="mdi mdi-plus me-2"></i> Tambah Transaksi Baru</a>
+                                <button type="button" class="btn btn-primary waves-effect waves-light" data-bs-toggle="modal" data-bs-target="#lunasiBookingModal"><i class="bx bx-link me-1"></i> Lunasi Booking Online</button>
                                 
                                 {{-- BUTTON: HIDE/SHOW COMPLETED (Server Side Trigger) --}}
                                 <button type="button" id="hide-completed-server-btn" class="btn {{ request('hide_completed') == '1' ? 'btn-info' : 'btn-secondary' }} waves-effect waves-light">
@@ -419,7 +428,7 @@
                                     <th>Tipe Pembayaran</th>
                                     <th>Produk</th>
                                     <th>{!! sortable_header('Total Biaya', 'total_price', request()) !!}</th>
-                                    <th>{!! sortable_header('Tanggal', 'created_at', request()) !!}</th>
+                                    <th>{!! sortable_header('Tanggal Dibuat', 'created_at', request()) !!}</th>
                                     <th>Status Pembayaran</th>
                                     <th>Status Pengerjaan</th>
                                     <th>Detail</th>
@@ -442,15 +451,18 @@
                                         'Selesai' => ['icon' => '✅', 'class' => 'bg-success-subtle text-success-emphasis']
                                     ];
 
-                                    $paymentTypes = [
-                                        'none' => 'None',
-                                        'Cash' => 'Cash',
-                                        'Transfer' => 'Transfer',
-                                        'QRIS' => 'QRIS',
-                                        'Xendit' => 'Xendit'
-                                    ];
+                                    // Satu sumber: App\Models\Pembayaran::PAYMENT_TYPES
+                                    $paymentTypes = ['none' => 'None'] + \App\Models\Pembayaran::PAYMENT_TYPES;
                                 @endphp
                                 @forelse($transactions as $transaksi)
+                                    @php
+                                        // Relasi pembayaran sudah difilter aktif (tidak void) & urut paid_at di controller.
+                                        $dpPayments = $transaksi->pembayaran->where('jenis', 'dp');
+                                        $lunasPayment = $transaksi->status === 'sudah dibayar'
+                                            ? $transaksi->pembayaran->whereIn('jenis', ['pelunasan', 'penuh'])->sortByDesc('paid_at')->first()
+                                            : null;
+                                        $sisaBayar = max(0, (float) $transaksi->total_price - (float) $transaksi->pembayaran->sum('amount'));
+                                    @endphp
                                     <tr data-process-status="{{ $transaksi->process_status }}" data-payment-status="{{ $transaksi->status }}">
                                         <td>
                                             <h6 class="mb-1">{{ $loop->iteration }}</h6>
@@ -466,6 +478,21 @@
                                         
                                         <td>
                                             <h6 class="mb-1">{{" Rp " . number_format($transaksi->dp_amount ?? 0, 0, ',', '.') }}</h6>
+                                            @if ($dpPayments->isNotEmpty())
+                                                <small class="text-muted d-block" title="Tanggal DP dibayar">
+                                                    <i class="bx bx-time-five"></i> {{ $dpPayments->first()->paid_at->format('d M Y, H:i') }}
+                                                    @if ($dpPayments->count() > 1) <span class="badge bg-light text-dark">+{{ $dpPayments->count() - 1 }} DP</span> @endif
+                                                </small>
+                                            @endif
+                                            @if ($lunasPayment)
+                                                <small class="text-success d-block" title="Tanggal lunas">
+                                                    <i class="bx bx-check-circle"></i> Lunas: {{ $lunasPayment->paid_at->format('d M Y, H:i') }}
+                                                </small>
+                                            @elseif ($transaksi->status !== 'sudah dibayar' && $sisaBayar > 0)
+                                                <small class="text-danger d-block" title="Sisa yang belum dibayar">
+                                                    <i class="bx bx-wallet"></i> Sisa: Rp {{ number_format($sisaBayar, 0, ',', '.') }}
+                                                </small>
+                                            @endif
                                         </td>
 
                                         {{-- Payment Type Column --}}
@@ -474,6 +501,10 @@
                                                 @csrf @method('PUT')
                                                 <input type="hidden" name="field" value="payment_type">
                                                 <select name="value" class="form-select form-select-sm" onchange="this.form.submit()">
+                                                     @if (!array_key_exists($transaksi->payment_type, $paymentTypes))
+                                                         {{-- nilai lama di luar daftar baku: tampilkan apa adanya, tidak bisa dipilih ulang --}}
+                                                         <option value="{{ $transaksi->payment_type }}" selected disabled>{{ \App\Models\Pembayaran::metodeLabel($transaksi->payment_type) }}</option>
+                                                     @endif
                                                      @foreach ($paymentTypes as $val => $label)
                                                          <option value="{{ $val }}" {{ $transaksi->payment_type == $val ? 'selected' : '' }}>
                                                              {{ $label }}
@@ -683,7 +714,7 @@
                                         </td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="9" class="text-center">Data transaksi tidak ditemukan.</td></tr>
+                                    <tr><td colspan="11" class="text-center text-muted py-4">Data transaksi tidak ditemukan.</td></tr>
                                 @endforelse
                             </tbody>
                         </table>
@@ -732,7 +763,9 @@
                             <div class="p-4">
                                 <div class="row"><div class="col-md-6"><h5 class="font-size-16">Ditagihkan Kepada:</h5><p class="mb-1">{{ $transaksi->customer_name }}</p>@if($transaksi->phone_number)<p class="mb-1 text-muted">{{ $transaksi->phone_number }}</p>@endif @if($transaksi->user)<p class="mb-1 text-muted"><i class="mdi mdi-account-circle-outline me-1"></i> Akun User: {{ $transaksi->user->name }}</p>@endif</div><div class="col-md-6 text-md-end"><h5 class="font-size-16">Rincian Invoice:</h5><p class="mb-1"><strong>No. Invoice:</strong> {{ $transaksi->receipt_code }}</p><p class="mb-1"><strong>Tanggal Transaksi:</strong> {{ $transaksi->created_at->format('d M Y, H:i') }}</p><p class="mb-1"><strong>Status Pembayaran:</strong> {{ $paymentStatusConfig[$transaksi->status]['label'] ?? ucwords($transaksi->status) }}</p>
                                 <p class="mb-1"><strong>Tipe Pembayaran:</strong> {{ $transaksi->payment_type == 'none' ? '-' : $transaksi->payment_type }}</p>
-                                <p class="mb-1"><strong>Status Pengerjaan:</strong> {{ $transaksi->process_status }}</p></div></div>
+                                <p class="mb-1"><strong>Status Pengerjaan:</strong> {{ $transaksi->process_status }}</p>
+                                @php $modalEditEst = app(\App\Services\EditingQueueService::class)->getReceiptEstimation($transaksi, $editingQueueSchedule ?? null); @endphp
+                                <p class="mb-1"><strong>Estimasi Hasil Edit:</strong> {{ $modalEditEst['label'] }}</p></div></div>
                                 <div class="py-2 mt-3"><h3 class="font-size-15 fw-bold">Ringkasan Pesanan</h3></div>
                                 <div class="table-responsive">
                                     <table class="table table-nowrap">
@@ -781,6 +814,19 @@
                                                         <td class="text-end">Rp {{ number_format($additional->pivot->price * $additional->pivot->quantity, 0, ',', '.') }}</td>
                                                     </tr>
                                                 @endforeach 
+                                            @endif
+                                            @if($transaksi->referral_code_used)
+                                                <tr><td colspan="5" class="pt-3 pb-0"><strong class="text-success small"><i class="mdi mdi-ticket-percent-outline me-1"></i>Bonus Kode Referral:</strong></td></tr>
+                                                <tr class="bg-light">
+                                                    <td><i class="mdi mdi-gift-outline text-success"></i></td>
+                                                    <td>
+                                                        <h5 class="font-size-15 mb-0 text-dark">{{ $transaksi->referral_bonus_name ?: 'Bonus Referral' }}</h5>
+                                                        <span class="badge bg-soft-success text-success font-size-11">Kode: {{ $transaksi->referral_code_used }}</span>
+                                                    </td>
+                                                    <td class="text-end text-success fw-semibold">Gratis</td>
+                                                    <td class="text-center">1</td>
+                                                    <td class="text-end text-success fw-bold">Rp 0 <small class="fw-normal">(Gratis)</small></td>
+                                                </tr>
                                             @endif
                                         </tbody>
                                     </table>
@@ -901,6 +947,22 @@
         document.getElementById('filterForm').submit();
     }
 
+// "Sekarang" dalam zona Asia/Jakarta untuk input datetime-local (YYYY-MM-DDTHH:MM),
+// tidak bergantung pada timezone perangkat kasir.
+window.yunasNowLocal = function () {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+};
+window.yunasResetPaidAt = function (input) {
+    if (!input) return;
+    const now = window.yunasNowLocal();
+    input.value = now;
+    input.max = now;
+};
+
 document.addEventListener('DOMContentLoaded', function () {
     // 1. REPLACED dpAmountModal with paymentActionModal
     const paymentModal = new bootstrap.Modal(document.getElementById('paymentActionModal'));
@@ -980,13 +1042,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } else if (selectedStatus === 'sudah dibayar') {
                 // Case: Lunas
                 
-                // UPGRADE: CHECK IF WE SHOULD SKIP MODAL
-                // If coming from DP AND we already have a valid payment type
-                if (currentStatus === 'dp' && currentPaymentType && currentPaymentType !== 'none') {
-                    form.submit();
-                    return; // Stop execution to prevent modal show
-                }
-
+                // Modal selalu ditampilkan (juga dari DP -> Lunas) karena kasir perlu mengisi Tanggal Bayar.
                 // If not skipped, prepare modal
                 paymentForm.action = form.action;
                 paymentStatusInput.value = 'sudah dibayar';
@@ -1005,6 +1061,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 form.submit();
             }
         });
+    });
+
+    // Tanggal Bayar default = sekarang setiap modal dibuka
+    document.getElementById('paymentActionModal').addEventListener('show.bs.modal', function () {
+        window.yunasResetPaidAt(document.getElementById('paid_at_modal'));
+    });
+    // Kalau modal ditutup tanpa simpan, kembalikan dropdown ke status semula
+    document.getElementById('paymentActionModal').addEventListener('hidden.bs.modal', function () {
+        document.querySelectorAll('.payment-status-select').forEach(sel => { sel.value = sel.dataset.currentStatus; });
     });
 
     // Auto-focus logic for modal
@@ -1167,6 +1232,12 @@ document.addEventListener('DOMContentLoaded', function () {
                             @endforeach
                         </select>
                     </div>
+
+                    <div class="mb-0">
+                        <label for="paid_at_modal" class="form-label">Tanggal Bayar</label>
+                        <input type="datetime-local" class="form-control js-paid-at" id="paid_at_modal" name="paid_at" required>
+                        <small class="text-muted">Default sekarang. Tidak boleh di masa depan; lebih dari 7 hari lalu hanya admin.</small>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
@@ -1244,4 +1315,407 @@ document.addEventListener('DOMContentLoaded', function () {
         </div>
     </div>
 </div>
+{{-- RINCIAN PENDAPATAN HARI INI (dari tabel pembayaran, paid_at hari ini) --}}
+<div class="modal fade" id="todayPaymentsModal" tabindex="-1" aria-labelledby="todayPaymentsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="todayPaymentsModalLabel">
+                    Pendapatan Hari Ini <small class="text-muted">· {{ now()->translatedFormat('d M Y') }}</small>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                @php $jenisBadge = ['dp' => 'bg-info', 'pelunasan' => 'bg-primary', 'penuh' => 'bg-success']; @endphp
+                @if ($todayPaymentsList->isEmpty())
+                    <p class="text-muted text-center my-4">Belum ada pembayaran dengan tanggal bayar hari ini.</p>
+                @else
+                    <div class="table-responsive">
+                        <table class="table table-sm table-nowrap align-middle mb-2">
+                            <thead class="table-light">
+                                <tr><th>Jam</th><th>Pelanggan</th><th>Invoice</th><th>Jenis</th><th>Metode</th><th class="text-end">Nominal</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($todayPaymentsList as $p)
+                                    <tr>
+                                        <td>{{ $p->paid_at->format('H:i') }}</td>
+                                        <td>{{ $p->transaksi->customer_name ?? '-' }}</td>
+                                        <td class="font-size-12">{{ $p->transaksi->receipt_code ?? '-' }}</td>
+                                        <td><span class="badge {{ $jenisBadge[$p->jenis] ?? 'bg-secondary' }}">{{ ucfirst($p->jenis) }}</span></td>
+                                        <td>{{ \App\Models\Pembayaran::metodeLabel($p->metode) }}</td>
+                                        <td class="text-end">
+                                            Rp {{ number_format($p->amount, 0, ',', '.') }}
+                                            @if ($p->diinput_telat)
+                                                <span class="badge bg-warning-subtle text-warning-emphasis ms-1" title="Dicatat {{ $p->created_at->format('d M Y H:i') }}">diinput telat</span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                            <tfoot>
+                                <tr class="fw-bold"><td colspan="5">Total ({{ $todayPaymentsList->count() }} pembayaran)</td><td class="text-end">Rp {{ number_format($todayRevenue, 0, ',', '.') }}</td></tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                @endif
+
+                @if ($todayLateInputs->isNotEmpty())
+                    <h6 class="mt-3 mb-1">Diinput hari ini untuk tanggal lain <span class="badge bg-warning-subtle text-warning-emphasis">diinput telat</span></h6>
+                    <p class="text-muted font-size-12 mb-2">Tidak dihitung di total hari ini; masuk ke pendapatan pada tanggal bayarnya.</p>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-nowrap align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Tanggal Bayar</th><th>Pelanggan</th><th>Invoice</th><th>Jenis</th><th>Metode</th><th class="text-end">Nominal</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($todayLateInputs as $p)
+                                    <tr>
+                                        <td>{{ $p->paid_at->format('d M Y, H:i') }}</td>
+                                        <td>{{ $p->transaksi->customer_name ?? '-' }}</td>
+                                        <td class="font-size-12">{{ $p->transaksi->receipt_code ?? '-' }}</td>
+                                        <td><span class="badge {{ $jenisBadge[$p->jenis] ?? 'bg-secondary' }}">{{ ucfirst($p->jenis) }}</span></td>
+                                        <td>{{ \App\Models\Pembayaran::metodeLabel($p->metode) }}</td>
+                                        <td class="text-end">Rp {{ number_format($p->amount, 0, ',', '.') }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- LUNASI BOOKING ONLINE: tautkan booking transaksi_gateway (DP/lunas via Xendit) ke transaksi kasir --}}
+<div class="modal fade" id="lunasiBookingModal" tabindex="-1" aria-labelledby="lunasiBookingModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="lunasiBookingModalLabel"><i class="bx bx-link me-1"></i> Lunasi Booking Online</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="lb-search-step">
+                    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+                        <div class="flex-grow-1" style="max-width: 420px;">
+                            <label for="lb-search" class="form-label mb-1">Cari booking</label>
+                            <div class="input-group">
+                                <input type="text" id="lb-search" class="form-control" placeholder="Nama, nomor WA, atau Order ID" autocomplete="off">
+                                <span class="input-group-text"><i class="bx bx-search-alt-2"></i></span>
+                            </div>
+                        </div>
+                        <div style="min-width: 200px;">
+                            <label for="lb-status" class="form-label mb-1">Status</label>
+                            <select id="lb-status" class="form-select">
+                                <option value="">Semua booking</option>
+                                <option value="belum_tertaut">Belum ditautkan</option>
+                                <option value="belum dibayar">Belum Dibayar</option>
+                                <option value="dp">DP</option>
+                                <option value="sudah dibayar">Lunas</option>
+                                <option value="gagal">Gagal / Expired</option>
+                                <option value="perlu_review">Perlu Review</option>
+                                <option value="tertaut">Sudah ditautkan</option>
+                            </select>
+                        </div>
+                        <small class="text-muted ms-auto">Semua booking dari Payment Gateway, terbaru di atas.</small>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover table-nowrap align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Pelanggan</th>
+                                    <th>Order ID</th>
+                                    <th>Produk</th>
+                                    <th class="text-end">Total</th>
+                                    <th class="text-end">Dibayar Online</th>
+                                    <th class="text-end">Sisa</th>
+                                    <th>Jadwal Sesi</th>
+                                    <th>Status</th>
+                                    <th class="text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lb-results"></tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                        <small class="text-muted" id="lb-info"></small>
+                        <nav><ul class="pagination pagination-sm mb-0" id="lb-pagination"></ul></nav>
+                    </div>
+                </div>
+
+                <div id="lb-pay-step" class="d-none">
+                    <button type="button" class="btn btn-link px-0 mb-2" id="lb-back"><i class="bx bx-arrow-back me-1"></i> Kembali ke daftar booking</button>
+                    <div class="card border mb-3">
+                        <div class="card-body py-2" id="lb-selected"></div>
+                    </div>
+                    <div id="lb-status-warning" class="alert alert-warning d-none"></div>
+                    <div class="mb-3" id="lb-dp-paid-at-group">
+                        <label for="lb-dp-paid-at" class="form-label" id="lb-dp-paid-at-label">Tanggal DP Online</label>
+                        <input type="datetime-local" id="lb-dp-paid-at" class="form-control">
+                        <small class="text-muted" id="lb-dp-paid-at-hint"></small>
+                    </div>
+                    <div id="lb-pelunasan-fields">
+                        <div class="mb-3">
+                            <label for="lb-pelunasan" class="form-label" id="lb-pelunasan-label">Nominal Pelunasan (Rp)</label>
+                            <input type="number" id="lb-pelunasan" class="form-control" min="0" readonly>
+                            <small class="text-muted" id="lb-pelunasan-hint">Harus sama dengan sisa tagihan.</small>
+                        </div>
+                        <div class="mb-3">
+                            <label for="lb-payment-type" class="form-label" id="lb-payment-type-label">Metode Pembayaran Pelunasan</label>
+                            <select id="lb-payment-type" class="form-select">
+                                @foreach (\App\Models\Pembayaran::PAYMENT_TYPES as $val => $label)
+                                    <option value="{{ $val }}">{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="lb-paid-at" class="form-label" id="lb-paid-at-label">Tanggal Bayar Pelunasan</label>
+                            <input type="datetime-local" id="lb-paid-at" class="form-control">
+                            <small class="text-muted">Default sekarang. Tidak boleh sebelum tanggal DP; lebih dari 7 hari lalu hanya admin.</small>
+                        </div>
+                    </div>
+                    <div id="lb-full-info" class="alert alert-info d-none mb-0">Booking ini sudah lunas penuh via pembayaran online. Transaksi kasir akan dibuat tanpa pelunasan tambahan.</div>
+                    <div id="lb-error" class="alert alert-danger d-none mt-3 mb-0"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary d-none" id="lb-submit"><i class="bx bx-check me-1"></i> Simpan &amp; Buat Transaksi</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    // URL relatif: selalu ke host yang sama dengan halaman (tidak bergantung APP_URL).
+    const searchUrl = @json(route('transaksi.gateway.search', [], false));
+    const linkUrl = @json(route('transaksi.gateway.link', [], false));
+    // Layout master tidak punya <meta name="csrf-token">, jadi token diambil langsung dari server.
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
+    const $ = (id) => document.getElementById(id);
+    const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let timer = null, results = [], selected = null, busy = false;
+    let currentPage = 1, lastPage = 1, requestSeq = 0;
+
+    function reset() {
+        selected = null;
+        $('lb-search-step').classList.remove('d-none');
+        $('lb-pay-step').classList.add('d-none');
+        $('lb-submit').classList.add('d-none');
+        $('lb-error').classList.add('d-none');
+    }
+
+    const STATUS_BADGES = {
+        'belum dibayar': ['bg-warning', 'Belum Dibayar'],
+        'menunggu pembayaran': ['bg-warning', 'Menunggu Bayar'],
+        'dp': ['bg-info', 'DP'],
+        'sudah dibayar': ['bg-success', 'Lunas'],
+        'gagal': ['bg-danger', 'Gagal'],
+        'perlu_review': ['bg-dark', 'Perlu Review'],
+    };
+    const statusBadge = (s) => {
+        const [cls, label] = STATUS_BADGES[s] || ['bg-secondary', s || '-'];
+        return `<span class="badge ${cls}">${esc(label)}</span>`;
+    };
+
+    function render(meta) {
+        const box = $('lb-results');
+        if (!results.length) {
+            box.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">${
+                ($('lb-search').value.trim() || $('lb-status').value) ? 'Tidak ada booking yang cocok.' : 'Belum ada booking di Payment Gateway.'
+            }</td></tr>`;
+        } else {
+            box.innerHTML = results.map((r, i) => `
+                <tr>
+                    <td>
+                        <div class="fw-semibold">${esc(r.customer_name)}</div>
+                        <div class="font-size-12 text-muted"><i class="bx bx-phone"></i> ${esc(r.phone_number || '-')}</div>
+                    </td>
+                    <td>
+                        <div class="font-size-12">${esc(r.order_id || '-')}</div>
+                        <div class="font-size-12 text-muted">${esc(r.created_at || '')}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">${esc(r.product)}</div>
+                        <div class="font-size-12 text-muted">${esc(r.packet_name)}</div>
+                    </td>
+                    <td class="text-end fw-semibold">${rp(r.total_price)}</td>
+                    <td class="text-end">
+                        ${r.has_online_paid ? rp(r.paid_amount) : '<span class="text-muted">–</span>'}
+                        <div class="font-size-12 text-muted">${esc(r.paid_at || '')}</div>
+                    </td>
+                    <td class="text-end ${r.remaining > 0 ? 'text-danger fw-semibold' : 'text-success'}">${r.remaining > 0 ? rp(r.remaining) : 'Lunas'}</td>
+                    <td>${esc(r.session_date || '-')}<div class="font-size-12 text-muted">${esc(r.session_time || '')}</div></td>
+                    <td>${statusBadge(r.status)}</td>
+                    <td class="text-center">${
+                        r.linked_receipt
+                            ? `<span class="badge bg-light text-dark" title="Sudah ditautkan ke transaksi kasir">Sudah ditautkan</span><div class="font-size-12 text-muted">${esc(r.linked_receipt)}</div>`
+                            : r.payable
+                                ? `<button type="button" class="btn btn-primary btn-sm" data-idx="${i}">${r.remaining > 0 ? 'Lunasi' : 'Tautkan'}</button>`
+                                : `<span class="badge bg-warning-subtle text-warning-emphasis" title="Selesaikan dulu di menu Payment Gateway">Perlu review</span>`
+                    }</td>
+                </tr>`).join('');
+        }
+
+        currentPage = meta?.current_page || 1;
+        lastPage = meta?.last_page || 1;
+        $('lb-info').textContent = meta && meta.total
+            ? `Menampilkan ${meta.from}–${meta.to} dari ${meta.total} booking` : '';
+
+        // Pagination: Prev, beberapa nomor halaman di sekitar halaman aktif, Next
+        const pages = [];
+        const from = Math.max(1, currentPage - 2), to = Math.min(lastPage, currentPage + 2);
+        const item = (label, page, { active = false, disabled = false } = {}) =>
+            `<li class="page-item ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}">
+                <a class="page-link" href="#" data-page="${page}">${label}</a></li>`;
+        pages.push(item('&laquo;', currentPage - 1, { disabled: currentPage <= 1 }));
+        if (from > 1) pages.push(item('1', 1), from > 2 ? item('…', from, { disabled: true }) : '');
+        for (let p = from; p <= to; p++) pages.push(item(p, p, { active: p === currentPage }));
+        if (to < lastPage) pages.push(to < lastPage - 1 ? item('…', to, { disabled: true }) : '', item(lastPage, lastPage));
+        pages.push(item('&raquo;', currentPage + 1, { disabled: currentPage >= lastPage }));
+        $('lb-pagination').innerHTML = lastPage > 1 ? pages.join('') : '';
+    }
+
+    function load(page = 1) {
+        const seq = ++requestSeq;
+        const q = $('lb-search').value.trim();
+        $('lb-results').innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="bx bx-loader bx-spin"></i> Memuat...</td></tr>';
+        fetch(searchUrl + '?q=' + encodeURIComponent(q) + '&status=' + encodeURIComponent($('lb-status').value) + '&page=' + page, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        })
+            .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+            .then((j) => {
+                if (seq !== requestSeq) return; // abaikan respons lama (ketikan cepat)
+                results = j.data || [];
+                render(j.meta);
+            })
+            .catch((err) => {
+                if (seq !== requestSeq) return;
+                console.error('Lunasi Booking Online: gagal memuat daftar booking', err);
+                $('lb-results').innerHTML = `<tr><td colspan="9" class="text-center text-danger py-4">Gagal memuat data (${esc(err.message || 'error')}).
+                    <a href="#" class="ms-1" id="lb-retry">Coba lagi</a></td></tr>`;
+            });
+    }
+
+    function choose(r) {
+        selected = r;
+        $('lb-search-step').classList.add('d-none');
+        $('lb-pay-step').classList.remove('d-none');
+        $('lb-submit').classList.remove('d-none');
+        $('lb-error').classList.add('d-none');
+        $('lb-selected').innerHTML = `
+            <div class="fw-bold">${esc(r.customer_name)} <span class="text-muted fw-normal">· ${esc(r.phone_number)}</span></div>
+            <div class="font-size-12 text-muted">${esc(r.order_id)} · ${esc(r.packet)} · Sesi ${esc(r.session_date || '-')} ${esc(r.session_time || '')}</div>
+            <div class="mt-1">Status ${statusBadge(r.status)} · Total ${rp(r.total_price)}
+                ${r.has_online_paid ? `· ${r.status === 'dp' ? 'DP' : 'Dibayar'} online ${rp(r.paid_amount)} <small class="text-muted">(${esc(r.paid_at)})</small>` : '· Belum ada pembayaran online'}
+                · Sisa <strong>${rp(r.remaining)}</strong></div>`;
+
+        const needsPayment = r.remaining > 0;
+        const fullAtCashier = !r.has_online_paid; // belum dibayar / gagal / bayar di lokasi
+        $('lb-pelunasan-fields').classList.toggle('d-none', !needsPayment);
+        $('lb-full-info').classList.toggle('d-none', needsPayment);
+        $('lb-pelunasan').value = needsPayment ? r.remaining : '';
+
+        $('lb-pelunasan-label').textContent = fullAtCashier ? 'Nominal Pembayaran (Rp)' : 'Nominal Pelunasan (Rp)';
+        $('lb-pelunasan-hint').textContent = fullAtCashier ? 'Dibayar penuh di kasir, harus sama dengan total tagihan.' : 'Harus sama dengan sisa tagihan.';
+        $('lb-payment-type-label').textContent = fullAtCashier ? 'Metode Pembayaran' : 'Metode Pembayaran Pelunasan';
+        $('lb-paid-at-label').textContent = fullAtCashier ? 'Tanggal Bayar' : 'Tanggal Bayar Pelunasan';
+
+        // Tanggal bayar online hanya relevan jika memang ada pembayaran online.
+        $('lb-dp-paid-at-group').classList.toggle('d-none', fullAtCashier);
+        $('lb-dp-paid-at-label').textContent = needsPayment ? 'Tanggal DP Online' : 'Tanggal Bayar Online';
+        $('lb-dp-paid-at').value = fullAtCashier ? '' : (r.paid_at_value || '');
+        $('lb-dp-paid-at').max = window.yunasNowLocal();
+        $('lb-dp-paid-at-hint').textContent = 'Default dari booking online (' + (r.paid_at_source || '-') + '). Ubah hanya jika memang berbeda.';
+        window.yunasResetPaidAt($('lb-paid-at'));
+        $('lb-paid-at').min = fullAtCashier ? '' : (r.paid_at_value || '');
+
+        const warn = $('lb-status-warning');
+        if (r.status === 'gagal') {
+            warn.textContent = 'Booking ini berstatus Gagal/Expired. Pastikan jadwal sesi masih tersedia dan tidak bentrok sebelum melunasi.';
+            warn.classList.remove('d-none');
+        } else if (fullAtCashier && r.status !== 'belum dibayar' && r.status !== 'menunggu pembayaran') {
+            warn.textContent = 'Status booking: ' + r.status + '. Pastikan data sudah benar sebelum melunasi.';
+            warn.classList.remove('d-none');
+        } else {
+            warn.classList.add('d-none');
+        }
+    }
+
+    $('lb-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(1), 350); });
+    $('lb-status').addEventListener('change', () => load(1));
+    $('lb-pagination').addEventListener('click', (e) => {
+        const a = e.target.closest('[data-page]');
+        if (!a) return;
+        e.preventDefault();
+        const page = Number(a.dataset.page);
+        if (a.parentElement.classList.contains('disabled') || page < 1 || page > lastPage || page === currentPage) return;
+        load(page);
+    });
+    $('lb-results').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-idx]');
+        if (btn) choose(results[Number(btn.dataset.idx)]);
+    });
+    $('lb-back').addEventListener('click', reset);
+    $('lunasiBookingModal').addEventListener('hidden.bs.modal', reset);
+    // Muat daftar saat modal mulai dibuka (show) — dan juga langsung saat tombol diklik,
+    // sehingga tidak bergantung pada satu event Bootstrap saja. requestSeq mencegah render ganda.
+    let lastOpenLoad = 0;
+    const openLoad = () => {
+        if (Date.now() - lastOpenLoad < 500) return;
+        lastOpenLoad = Date.now();
+        reset();
+        load(1);
+    };
+    $('lunasiBookingModal').addEventListener('show.bs.modal', openLoad);
+    document.querySelectorAll('[data-bs-target="#lunasiBookingModal"]').forEach((btn) => btn.addEventListener('click', openLoad));
+    $('lunasiBookingModal').addEventListener('shown.bs.modal', () => $('lb-search').focus());
+    $('lb-results').addEventListener('click', (e) => {
+        if (e.target.id === 'lb-retry') { e.preventDefault(); load(currentPage); }
+    });
+
+    $('lb-submit').addEventListener('click', () => {
+        if (!selected || busy) return;
+        const needsPayment = selected.remaining > 0;
+        const kind = selected.has_online_paid ? 'pelunasan' : 'pembayaran penuh';
+        if (needsPayment && !confirm('Terima ' + kind + ' ' + rp(selected.remaining) + ' (' + $('lb-payment-type').value + ') untuk ' + selected.customer_name + '?')) return;
+
+        busy = true;
+        $('lb-submit').disabled = true;
+        $('lb-error').classList.add('d-none');
+
+        const body = new FormData();
+        body.append('gateway_id', selected.id);
+        if ($('lb-dp-paid-at').value) body.append('dp_paid_at', $('lb-dp-paid-at').value);
+        if (needsPayment) {
+            body.append('pelunasan', $('lb-pelunasan').value);
+            body.append('payment_type', $('lb-payment-type').value);
+            body.append('paid_at', $('lb-paid-at').value);
+        }
+
+        fetch(linkUrl, { method: 'POST', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' }, body })
+            .then(async (r) => ({ ok: r.ok, j: await r.json().catch(() => ({})) }))
+            .then(({ ok, j }) => {
+                if (!ok) {
+                    const msg = j.message || (j.errors ? Object.values(j.errors).flat()[0] : 'Gagal menyimpan.');
+                    throw new Error(msg);
+                }
+                alert(j.message);
+                window.location.reload();
+            })
+            .catch((err) => {
+                $('lb-error').textContent = err.message;
+                $('lb-error').classList.remove('d-none');
+            })
+            .finally(() => { busy = false; $('lb-submit').disabled = false; });
+    });
+})();
+</script>
 @endsection

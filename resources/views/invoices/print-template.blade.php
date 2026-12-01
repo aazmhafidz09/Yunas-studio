@@ -175,6 +175,9 @@
         </div>
     </div>
 
+    @php
+        $editingEstimate = $editingEstimate ?? app(\App\Services\EditingQueueService::class)->getReceiptEstimation($transaksi);
+    @endphp
     <div class="info-grid">
         <div class="info-col">
             <div class="info-row">
@@ -183,6 +186,9 @@
             <div class="info-row">
                 {{-- UPGRADE: Dynamic Payment Type --}}
                 <span class="label">Metode</span><span class="sep">:</span><span class="val">{{ $transaksi->payment_type == 'none' ? '-' : $transaksi->payment_type }}</span>
+            </div>
+            <div class="info-row">
+                <span class="label">Est. Edit</span><span class="sep">:</span><span class="val">{{ $editingEstimate['label'] }}</span>
             </div>
         </div>
         <div class="info-col">
@@ -239,6 +245,31 @@
                 <td class="text-right">{{ number_format($item->pivot->price * $item->pivot->quantity, 0, ',', '.') }}</td>
             </tr>
             @endforeach
+
+            @if(method_exists($transaksi, 'additionalRequests') && $transaksi->relationLoaded('additionalRequests'))
+                @foreach($transaksi->additionalRequests->where('status', 'approved') as $addReq)
+                <tr>
+                    <td class="text-center">{{ $no++ }}</td>
+                    <td>{{ $addReq->additional?->name ?? 'Item Tambahan' }}</td>
+                    <td class="text-center">{{ $addReq->quantity }}</td>
+                    <td class="text-right">{{ number_format($addReq->price, 0, ',', '.') }}</td>
+                    <td class="text-right">{{ number_format($addReq->subtotal, 0, ',', '.') }}</td>
+                </tr>
+                @endforeach
+            @endif
+
+            @if($transaksi->referral_code_used)
+            <tr>
+                <td class="text-center">{{ $no++ }}</td>
+                <td>
+                    {{ $transaksi->referral_bonus_name ?: 'Bonus Referral' }}
+                    <br><span style="font-size: 9pt; font-weight: normal;">(Kode Referral: {{ $transaksi->referral_code_used }})</span>
+                </td>
+                <td class="text-center">1</td>
+                <td class="text-right">GRATIS</td>
+                <td class="text-right">0</td>
+            </tr>
+            @endif
         </tbody>
     </table>
 

@@ -112,6 +112,20 @@ class ExpenseController extends Controller
         
         // Get all categories for the dropdown
         $categories = ExpenseCategory::orderBy('name')->get();
+
+        // Daftar saran customer untuk filter Export Excel Per Customer
+        $exportCustomers = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('transaksi')) {
+            $exportCustomers = \App\Models\Transaksi::query()
+                ->select('customer_name', 'phone_number')
+                ->whereNotNull('customer_name')
+                ->where('customer_name', '!=', '')
+                ->orderByDesc('transaction_id')
+                ->limit(500)
+                ->get()
+                ->unique(fn ($t) => mb_strtolower(trim((string) $t->customer_name)) . '|' . preg_replace('/\D/', '', (string) $t->phone_number))
+                ->values();
+        }
         
         return view('admin.expenses.index', compact(
             'expenses', 
@@ -126,7 +140,8 @@ class ExpenseController extends Controller
             'categories',
             'category_id',
             'sort_amount',
-            'currentBalance'
+            'currentBalance',
+            'exportCustomers'
         ));
     }
 

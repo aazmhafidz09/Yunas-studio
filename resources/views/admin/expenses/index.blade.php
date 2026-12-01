@@ -51,16 +51,145 @@
                         <div>
                             <h4 class="card-title">Expenses List</h4>
                         </div>
-                        <div>
-                            <button type="button" class="btn btn-info me-2" data-bs-toggle="modal" data-bs-target="#generateMonthlyModal">
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#exportExpenseModal">
+                                <i class="bx bx-spreadsheet me-1"></i> Export Excel
+                            </button>
+                            <button type="button" class="btn btn-info" data-bs-toggle="modal" data-bs-target="#generateMonthlyModal">
                                 <i class="bx bx-refresh me-1"></i> Generate Monthly
                             </button>
                             <button type="button" class="btn btn-primary" id="btn-add-expense">
                                 <i class="bx bx-plus me-1"></i> Add New Expense
                             </button>
-                            <a href="{{ route('expense-categories.index') }}" class="btn btn-secondary me-2">
+                            <a href="{{ route('expense-categories.index') }}" class="btn btn-secondary">
                                 <i class="bx bx-category me-1"></i> Manage Categories
                             </a>
+                        </div>
+                    </div>
+
+                    <!-- Export Excel Modal (Per Hari, Per Bulan, Per Tahun, Per Customer) -->
+                    <div class="modal fade" id="exportExpenseModal" tabindex="-1" aria-labelledby="exportExpenseModalLabel" aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="exportExpenseModalLabel">
+                                        <i class="bx bx-spreadsheet text-success me-1"></i> Export Laporan Keuangan (Excel)
+                                    </h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <form action="{{ route('expenses.export') }}" method="GET" id="exportExpenseForm">
+                                    <div class="modal-body">
+                                        <div class="mb-3">
+                                            <label class="form-label fw-semibold">Pilih Jenis Export</label>
+                                            <div class="btn-group w-100" role="group" aria-label="Jenis Export">
+                                                <input type="radio" class="btn-check" name="mode" id="exp_mode_daily" value="daily" checked>
+                                                <label class="btn btn-outline-success btn-sm" for="exp_mode_daily">Per Hari</label>
+
+                                                <input type="radio" class="btn-check" name="mode" id="exp_mode_monthly" value="monthly">
+                                                <label class="btn btn-outline-success btn-sm" for="exp_mode_monthly">Per Bulan</label>
+
+                                                <input type="radio" class="btn-check" name="mode" id="exp_mode_yearly" value="yearly">
+                                                <label class="btn btn-outline-success btn-sm" for="exp_mode_yearly">Per Tahun</label>
+
+                                                <input type="radio" class="btn-check" name="mode" id="exp_mode_customer" value="customer">
+                                                <label class="btn btn-outline-success btn-sm" for="exp_mode_customer">Per Customer</label>
+                                            </div>
+                                        </div>
+
+                                        {{-- Opsi Per Customer: pilih periode opsional & nama/no. HP customer --}}
+                                        <div id="exp-customer-fields" class="d-none">
+                                            <div class="mb-3">
+                                                <label for="exp_customer_query" class="form-label fw-semibold">Filter Customer (Opsional)</label>
+                                                <input type="text"
+                                                       class="form-control"
+                                                       id="exp_customer_query"
+                                                       name="customer_query"
+                                                       list="exportCustomerSuggestions"
+                                                       placeholder="Kosongkan untuk export SEMUA customer, atau ketik nama / no. HP">
+                                                <datalist id="exportCustomerSuggestions">
+                                                    @foreach($exportCustomers ?? [] as $ec)
+                                                        <option value="{{ $ec->customer_name }}">{{ $ec->customer_name }}{{ $ec->phone_number ? ' (' . $ec->phone_number . ')' : '' }}</option>
+                                                    @endforeach
+                                                </datalist>
+                                                <div class="form-text">Hasil Excel berisi 2 sheet: Rekap Per Customer dan Detail Transaksi Per Customer.</div>
+                                            </div>
+                                            <div class="mb-3">
+                                                <label for="exp_customer_period" class="form-label">Periode Customer</label>
+                                                <select class="form-select" id="exp_customer_period" name="customer_period">
+                                                    <option value="all">Semua Waktu</option>
+                                                    <option value="yearly">Per Tahun</option>
+                                                    <option value="monthly">Per Bulan</option>
+                                                    <option value="daily">Per Hari</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        {{-- Input Tanggal (untuk Per Hari atau Customer->Per Hari) --}}
+                                        <div class="mb-3" id="exp-date-wrap">
+                                            <label for="exp_date" class="form-label fw-semibold">Tanggal</label>
+                                            <input type="date"
+                                                   class="form-control"
+                                                   id="exp_date"
+                                                   name="date"
+                                                   value="{{ now()->toDateString() }}">
+                                        </div>
+
+                                        {{-- Input Bulan & Tahun --}}
+                                        <div class="row g-2 mb-3 d-none" id="exp-month-year-wrap">
+                                            <div class="col-md-6" id="exp-month-col">
+                                                <label for="exp_month" class="form-label fw-semibold">Bulan</label>
+                                                <select class="form-select" id="exp_month" name="month">
+                                                    @foreach($months as $key => $m)
+                                                        <option value="{{ $key }}" {{ (request('month') ?: date('n')) == $key ? 'selected' : '' }}>
+                                                            {{ $m }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6" id="exp-year-col">
+                                                <label for="exp_year" class="form-label fw-semibold">Tahun</label>
+                                                <select class="form-select" id="exp_year" name="year">
+                                                    @foreach($years as $y)
+                                                        <option value="{{ $y }}" {{ (request('year') ?: date('Y')) == $y ? 'selected' : '' }}>
+                                                            {{ $y }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        {{-- Filter opsional Tipe & Kategori (untuk harian/bulanan/tahunan) --}}
+                                        <div class="row g-2" id="exp-extra-filters">
+                                            <div class="col-md-6">
+                                                <label for="exp_type" class="form-label">Tipe (Opsional)</label>
+                                                <select class="form-select form-select-sm" id="exp_type" name="type">
+                                                    <option value="">Semua Tipe</option>
+                                                    <option value="income" {{ request('type') == 'income' ? 'selected' : '' }}>Pemasukan</option>
+                                                    <option value="expense" {{ request('type') == 'expense' ? 'selected' : '' }}>Pengeluaran</option>
+                                                    <option value="debt" {{ request('type') == 'debt' ? 'selected' : '' }}>Hutang</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label for="exp_category_id" class="form-label">Kategori (Opsional)</label>
+                                                <select class="form-select form-select-sm" id="exp_category_id" name="category_id">
+                                                    <option value="">Semua Kategori</option>
+                                                    @foreach($categories as $category)
+                                                        <option value="{{ $category->id }}" {{ request('category_id') == $category->id ? 'selected' : '' }}>
+                                                            {{ $category->name }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                                        <button type="submit" class="btn btn-success">
+                                            <i class="bx bx-download me-1"></i> Download Excel (.xlsx)
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
                         </div>
                     </div>
                     
@@ -1019,5 +1148,43 @@
                 }
             });
         });
+
+        // Toggle field dinamis pada Modal Export Excel (Per Hari / Per Bulan / Per Tahun / Per Customer)
+        (function () {
+            const modeInputs = document.querySelectorAll('input[name="mode"]');
+            const customerFields = document.getElementById('exp-customer-fields');
+            const customerPeriod = document.getElementById('exp_customer_period');
+            const dateWrap = document.getElementById('exp-date-wrap');
+            const monthYearWrap = document.getElementById('exp-month-year-wrap');
+            const monthCol = document.getElementById('exp-month-col');
+            const yearCol = document.getElementById('exp-year-col');
+            const extraFilters = document.getElementById('exp-extra-filters');
+
+            function syncExportModalFields() {
+                const mode = document.querySelector('input[name="mode"]:checked')?.value || 'daily';
+                const custPer = customerPeriod?.value || 'all';
+
+                const isCustomer = mode === 'customer';
+                customerFields?.classList.toggle('d-none', !isCustomer);
+                extraFilters?.classList.toggle('d-none', isCustomer);
+
+                const showDate = mode === 'daily' || (isCustomer && custPer === 'daily');
+                const showMonth = mode === 'monthly' || (isCustomer && custPer === 'monthly');
+                const showYear = mode === 'monthly' || mode === 'yearly' || (isCustomer && (custPer === 'monthly' || custPer === 'yearly'));
+
+                dateWrap?.classList.toggle('d-none', !showDate);
+                monthYearWrap?.classList.toggle('d-none', !showMonth && !showYear);
+                monthCol?.classList.toggle('d-none', !showMonth);
+                if (yearCol) {
+                    yearCol.classList.toggle('d-none', !showYear);
+                    yearCol.classList.toggle('col-md-12', showYear && !showMonth);
+                    yearCol.classList.toggle('col-md-6', showYear && showMonth);
+                }
+            }
+
+            modeInputs.forEach((el) => el.addEventListener('change', syncExportModalFields));
+            customerPeriod?.addEventListener('change', syncExportModalFields);
+            syncExportModalFields();
+        })();
     </script>
 @endsection

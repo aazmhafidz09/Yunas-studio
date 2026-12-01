@@ -272,10 +272,41 @@
                             </div>
                             @if($type === 'result')
                                 <h5 class="mb-2">Hasil Foto Edit Belum Tersedia</h5>
-                                <p class="text-muted mb-3" style="max-width: 550px; margin: 0 auto;">
-                                    Foto pilihan Anda untuk transaksi <strong>#{{ $selectedTransaksi->receipt_code }}</strong> belum selesai diedit.
-                                    Hasilnya akan tampil di sini setelah proses editing selesai.
-                                </p>
+                                @if(!empty($editingQueueInfo))
+                                    <p class="text-muted mb-3" style="max-width: 580px; margin: 0 auto;">
+                                        @if(!$editingQueueInfo['is_today'])
+                                            Karena antrian editing hari ini sudah penuh, foto pilihan Anda untuk transaksi <strong>#{{ $selectedTransaksi->receipt_code }}</strong> dijadwalkan dikerjakan pada hari <strong>{{ $editingQueueInfo['estimated_day_date'] }}</strong> (<strong>antrian ke - {{ $editingQueueInfo['queue_number'] }}</strong>) dan belum selesai diedit.
+                                        @else
+                                            Foto pilihan Anda <strong>antrian ke - {{ $editingQueueInfo['queue_number'] }}</strong> (dikerjakan hari <strong>{{ $editingQueueInfo['estimated_day_date'] }}</strong>) untuk transaksi <strong>#{{ $selectedTransaksi->receipt_code }}</strong> belum selesai diedit.
+                                        @endif
+                                        Hasilnya akan tampil di sini setelah proses editing selesai.
+                                    </p>
+                                    <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+                                        <span class="badge bg-soft-primary text-primary font-size-12 px-3 py-2">
+                                            <i class="uil-calendar-alt me-1"></i>Jadwal Edit: <strong>{{ $editingQueueInfo['estimated_date_label'] }}</strong>
+                                        </span>
+                                        <span class="badge bg-soft-info text-info font-size-12 px-3 py-2">
+                                            <i class="uil-layers-alt me-1"></i>Antrian ke-{{ $editingQueueInfo['queue_number'] }} dari {{ $editingQueueInfo['day_capacity'] }} antrian/hari
+                                        </span>
+                                    </div>
+                                @else
+                                    <p class="text-muted mb-3" style="max-width: 550px; margin: 0 auto;">
+                                        Foto pilihan Anda untuk transaksi <strong>#{{ $selectedTransaksi->receipt_code }}</strong> belum selesai diedit.
+                                        Hasilnya akan tampil di sini setelah proses editing selesai.
+                                    </p>
+                                    @if(!empty($queueSchedule) && $selectedTransaksi->canCustomerEditSelection())
+                                        <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+                                            <span class="badge bg-soft-secondary text-secondary font-size-12 px-3 py-2">
+                                                <i class="uil-clock me-1"></i>
+                                                @if(!$queueSchedule['next_is_today'])
+                                                    Kuota hari ini penuh &middot; Jika diajukan sekarang, dikerjakan hari <strong>{{ $queueSchedule['next_estimated_day_date'] }}</strong> (<strong>antrian ke - {{ $queueSchedule['next_queue_number'] }}</strong>)
+                                                @else
+                                                    Perkiraan jika diajukan sekarang: hari <strong>{{ $queueSchedule['next_estimated_day_date'] }}</strong>, <strong>antrian ke - {{ $queueSchedule['next_queue_number'] }}</strong>
+                                                @endif
+                                            </span>
+                                        </div>
+                                    @endif
+                                @endif
                             @else
                                 <h5 class="mb-2">Foto Mentah Belum Tersedia</h5>
                                 <p class="text-muted mb-3" style="max-width: 550px; margin: 0 auto;">
@@ -386,6 +417,17 @@
                                             </span>
                                         @endif
                                         <div class="text-muted font-size-12 mt-1">Setelah selesai memilih, tekan <strong>Ajukan ke Admin</strong> untuk diproses.</div>
+                                        @if(!empty($queueSchedule))
+                                            <div class="text-primary font-size-12 mt-1">
+                                                @if(!$queueSchedule['next_is_today'])
+                                                    <i class="uil-clock me-1"></i>Kapasitas editing hari ini sudah penuh (<strong>{{ $queueSchedule['today_used'] }} / {{ $queueSchedule['today_capacity'] }}</strong>)
+                                                    &middot; Jika diajukan sekarang, dijadwalkan pada hari <strong>{{ $queueSchedule['next_estimated_day_date'] }}</strong> (<strong>antrian ke - {{ $queueSchedule['next_queue_number'] }}</strong>).
+                                                @else
+                                                    <i class="uil-clock me-1"></i>Kapasitas editing hari ini: <strong>{{ $queueSchedule['today_used'] }} / {{ $queueSchedule['today_capacity'] }}</strong>
+                                                    &middot; Jika diajukan sekarang, dijadwalkan hari <strong>{{ $queueSchedule['next_estimated_day_date'] }}</strong> (<strong>antrian ke - {{ $queueSchedule['next_queue_number'] }}</strong>).
+                                                @endif
+                                            </div>
+                                        @endif
                                     </div>
                                     <div class="flex-shrink-0 d-flex flex-column flex-sm-row align-items-sm-center gap-2">
                                         <div>
@@ -419,7 +461,19 @@
                                     @if($selectedTransaksi->edit_selection_submitted_at)
                                         pada {{ $selectedTransaksi->edit_selection_submitted_at->format('d M Y H:i') }}
                                     @endif.
-                                    <div class="font-size-12">
+                                    @if(!empty($editingQueueInfo))
+                                        <div class="mt-1">
+                                            <span class="badge bg-primary font-size-12 me-1">Antrian ke - {{ $editingQueueInfo['queue_number'] }}</span>
+                                            <span class="font-size-12">
+                                                @if(!$editingQueueInfo['is_today'])
+                                                    Karena kuota edit hari ini sudah penuh, dikerjakan pada hari <strong>{{ $editingQueueInfo['estimated_day_date'] }}</strong> (antrian ke-{{ $editingQueueInfo['queue_number'] }} dari {{ $editingQueueInfo['day_capacity'] }} slot/hari)
+                                                @else
+                                                    Dijadwalkan dikerjakan hari <strong>{{ $editingQueueInfo['estimated_day_date'] }}</strong> (antrian ke-{{ $editingQueueInfo['queue_number'] }} dari {{ $editingQueueInfo['day_capacity'] }} slot/hari)
+                                                @endif
+                                            </span>
+                                        </div>
+                                    @endif
+                                    <div class="font-size-12 mt-1">
                                         @if($waAdminLink)
                                             Kirim daftar foto ke WhatsApp admin agar segera diproses.
                                         @endif
@@ -447,6 +501,18 @@
                                 <div>
                                     <i class="uil-check-circle me-1"></i><strong>Pilihan foto Anda telah disetujui admin.</strong>
                                     {{ count($selectedPhotoIds) }}{{ $retouchLimit > 0 ? ' / ' . $retouchLimit : '' }} foto akan diedit.
+                                    @if(!empty($editingQueueInfo))
+                                        <div class="mt-1">
+                                            <span class="badge bg-primary font-size-12 me-1">Antrian ke - {{ $editingQueueInfo['queue_number'] }}</span>
+                                            <span class="font-size-12">
+                                                @if(!$editingQueueInfo['is_today'])
+                                                    Karena kuota edit hari ini sudah penuh, dikerjakan pada hari <strong>{{ $editingQueueInfo['estimated_day_date'] }}</strong> (antrian ke-{{ $editingQueueInfo['queue_number'] }} dari {{ $editingQueueInfo['day_capacity'] }} slot/hari)
+                                                @else
+                                                    Dijadwalkan dikerjakan hari <strong>{{ $editingQueueInfo['estimated_day_date'] }}</strong> (antrian ke-{{ $editingQueueInfo['queue_number'] }} dari {{ $editingQueueInfo['day_capacity'] }} slot/hari)
+                                                @endif
+                                            </span>
+                                        </div>
+                                    @endif
                                     Hubungi admin studio jika ingin mengubah pilihan.
                                 </div>
                                 @if($waAdminLink)

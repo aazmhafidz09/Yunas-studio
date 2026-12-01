@@ -33,13 +33,14 @@ private $processStatuses = [
     
    public function index(Request $request)
     {
-        // Eager load relationships termasuk detail paket dan additional
+        // Eager load relationships termasuk detail paket, additional, dan pengajuan additional
         $query = Gateway::with([
             'packet.product', 
             'packet.printOptions', 
             'packet.additionalDefaults.additional', 
             'user', 
-            'additionals'
+            'additionals',
+            'additionalRequests.additional',
         ]);
         
         $user = auth()->user();
@@ -336,6 +337,26 @@ private $processStatuses = [
 
         return response()->json([
             'message' => 'Transaksi berhasil dihapus.',
+        ]);
+    }
+
+    public function printInvoice(string $id)
+    {
+        $this->authorizeAdmin();
+
+        $gateway = Gateway::with([
+            'packet.product',
+            'packet.additionalDefaults.additional',
+            'packet.printOptions',
+            'additionals',
+            'additionalRequests.additional',
+        ])->findOrFail($id);
+
+        $editingEstimate = app(\App\Services\EditingQueueService::class)->getReceiptEstimation($gateway);
+
+        return view('invoices.print-template', [
+            'transaksi' => $gateway,
+            'editingEstimate' => $editingEstimate,
         ]);
     }
 
