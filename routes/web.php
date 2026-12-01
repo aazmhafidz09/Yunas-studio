@@ -11,6 +11,7 @@ use App\Http\Controllers\User\PacketController as UserPacketController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\User\ProductController as UserProductController;
 use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\ExpenseExportController;
 use App\Http\Controllers\ExpenseCategoryController;
 use App\Http\Controllers\TransaksiController;
 use App\Http\Controllers\TransaksiExportController;
@@ -106,6 +107,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/packets/{packet}/print-options/{print_size}', [PacketController::class, 'removePrintOption'])->name('packets.removePrintOption');
 
     // Expense
+    Route::get('/expenses-export', [ExpenseExportController::class, 'export'])->name('expenses.export');
     Route::resource('expenses', ExpenseController::class);
     Route::put('/expenses/{expense}/toggle-payment', [ExpenseController::class, 'togglePayment'])->name('expenses.toggle-payment');
     Route::post('/expenses/{expense}/partial-payment', [ExpenseController::class, 'makePartialPayment'])->name('expenses.partial-payment');
