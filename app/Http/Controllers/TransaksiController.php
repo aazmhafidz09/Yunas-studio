@@ -14,6 +14,7 @@ use App\Models\Gateway;
 use App\Models\Pembayaran;
 use App\Services\EditingQueueService;
 use App\Services\PembayaranService;
+use App\Services\ReferralService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -309,6 +310,8 @@ class TransaksiController extends Controller
             'discount'       => ['nullable', 'numeric', 'min:0'],
             'dp_amount'      => ['nullable', 'numeric', 'min:0', 'required_if:status,dp'],
             'payment_type'   => ['nullable', 'string', Rule::in(array_keys(Pembayaran::PAYMENT_TYPES))],
+            'referral_code'  => ['nullable', 'string', 'max:40'],
+            'referral_bonus_id' => ['nullable', 'integer', 'exists:referral_bonuses,id'],
             'note'           => ['nullable', 'string'],
             'url_images'     => ['nullable', 'string', 'url'],
             'url_photos_result' => ['nullable', 'string', 'url'],
@@ -356,7 +359,7 @@ class TransaksiController extends Controller
                 'dp_amount'       => $validatedData['status'] === 'dp' ? $validatedData['dp_amount'] : null,
                 'payment_type'    => $paymentType, 
                 'discount'        => $discount,
-                'note'            => $validatedData['note'],
+                'note'            => $validatedData['note'] ?? null,
                 'url_images'      => $validatedData['url_images'] ?? null,
                 'url_photos_result' => $validatedData['url_photos_result'] ?? null,
                 'select_edit_photo'  => $validatedData['select_edit_photo'] ?? null,
@@ -372,7 +375,42 @@ class TransaksiController extends Controller
             }
 
             $transaksi->receipt_code = "INV/" . Carbon::now()->format('Ymd') . "/" . $transaksi->transaction_id;
+
+            // Redeem kode referral (offline, 1 kali pakai) jika diisi
+            $referralService = app(ReferralService::class);
+            $rawReferralCode = trim((string) ($validatedData['referral_code'] ?? ''));
+            if ($rawReferralCode !== '') {
+                $redeem = $referralService->redeemCode($rawReferralCode, [
+                    'channel' => 'offline',
+                    'used_by_name' => $validatedData['customer_name'],
+                    'used_by_phone' => $validatedData['phone_number'],
+                    'used_transaction_id' => $transaksi->transaction_id,
+                    'referral_bonus_id' => $validatedData['referral_bonus_id'] ?? null,
+                ]);
+
+                if (!$redeem['valid'] || !$redeem['referral']) {
+                    DB::rollBack();
+                    return redirect()->back()->withInput()->with('error', $redeem['message']);
+                }
+
+                $transaksi->referral_code_id = $redeem['referral']->id;
+                $transaksi->referral_code_used = $redeem['referral']->code;
+                $transaksi->referral_bonus_name = $redeem['bonus_name'];
+                $notePrefix = trim((string) $transaksi->note);
+                $refLine = "Kode Referral: {$redeem['referral']->code} (Bonus: {$redeem['bonus_name']})";
+                $transaksi->note = $notePrefix !== '' ? ($notePrefix . "\n" . $refLine) : $refLine;
+            }
+
             $transaksi->save();
+
+            // Otomatis buatkan kode referral untuk customer ini (untuk sesi foto selanjutnya)
+            $customerReferral = $referralService->ensureCodeForCustomer([
+                'owner_user_id' => $user->id,
+                'owner_name' => $validatedData['customer_name'],
+                'owner_phone' => $validatedData['phone_number'],
+                'source_transaction_id' => $transaksi->transaction_id,
+                'created_by' => auth()->id(),
+            ]);
 
             // LOGIKA PEMASUKAN: Jika Lunas -> Catat; Jika Tidak -> Hapus (jika ada)
             if ($validatedData['status'] === 'sudah dibayar') {
@@ -384,7 +422,11 @@ class TransaksiController extends Controller
             app(PembayaranService::class)->sync($transaksi, null, $this->paidAtInput($request));
 
             DB::commit();
-            return redirect()->route('transaksi.index')->with('success', 'Transaction created successfully.');
+            $successMsg = 'Transaction created successfully.';
+            if ($customerReferral) {
+                $successMsg .= " Kode referral customer: {$customerReferral->code}";
+            }
+            return redirect()->route('transaksi.index')->with('success', $successMsg);
         } catch (\DomainException $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->with('error', $e->getMessage());
@@ -597,6 +639,8 @@ class TransaksiController extends Controller
             'discount'       => ['nullable', 'numeric', 'min:0'],
             'dp_amount'      => ['nullable', 'numeric', 'min:0', 'required_if:status,dp'],
             'payment_type'   => ['nullable', 'string', Rule::in(array_keys(Pembayaran::PAYMENT_TYPES))],
+            'referral_code'  => ['nullable', 'string', 'max:40'],
+            'referral_bonus_id' => ['nullable', 'integer', 'exists:referral_bonuses,id'],
             'note'           => ['nullable', 'string'],
             'url_images'     => ['nullable', 'string', 'url'],
             'url_photos_result' => ['nullable', 'string', 'url'],
@@ -670,7 +714,7 @@ class TransaksiController extends Controller
                 'dp_amount'       => $newDpAmount,
                 'payment_type'    => $newPaymentType,
                 'discount'        => $discount,
-                'note'            => $validatedData['note'],
+                'note'            => $validatedData['note'] ?? null,
                 'url_images'      => $validatedData['url_images'] ?? null,
                 'url_photos_result' => $validatedData['url_photos_result'] ?? null,
             ]);

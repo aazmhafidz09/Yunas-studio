@@ -156,6 +156,12 @@
                             <span>Bagikan Promo</span>
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ route('referrals.index') }}" class="waves-effect {{ request()->routeIs('referrals.*') ? 'active' : '' }}" title="Kelola Kode Referral Pelanggan">
+                            <i class="uil-ticket"></i>
+                            <span>Kode Referral</span>
+                        </a>
+                    </li>
                 @endif
             </ul>
         </div>

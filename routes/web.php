@@ -11,6 +11,7 @@ use App\Http\Controllers\User\PacketController as UserPacketController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\User\ProductController as UserProductController;
 use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\ExpenseExportController;
 use App\Http\Controllers\ExpenseCategoryController;
 use App\Http\Controllers\TransaksiController;
 use App\Http\Controllers\TransaksiExportController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\EditingCapacityController;
 use App\Http\Controllers\PromoController;
 use App\Http\Controllers\GeminiPromoController;
 use App\Http\Controllers\BookingAdditionalApprovalController;
+use App\Http\Controllers\ReferralController;
  
 
 
@@ -60,6 +62,8 @@ Route::post('/jadwal/reschedule', [RescheduleRequestController::class, 'reschedu
         ->name('booking.download.pdf');
     Route::get('/booking/available-slots', [BookingController::class, 'availableSlots'])
     ->name('booking.available-slots');
+    Route::post('/booking/validate-referral', [ReferralController::class, 'validateCode'])
+        ->name('booking.validate-referral');
 
     //galeri
     Route::get('/galeri', [GaleriController::class, 'index'])->name('galeri');
@@ -103,6 +107,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/packets/{packet}/print-options/{print_size}', [PacketController::class, 'removePrintOption'])->name('packets.removePrintOption');
 
     // Expense
+    Route::get('/expenses-export', [ExpenseExportController::class, 'export'])->name('expenses.export');
     Route::resource('expenses', ExpenseController::class);
     Route::put('/expenses/{expense}/toggle-payment', [ExpenseController::class, 'togglePayment'])->name('expenses.toggle-payment');
     Route::post('/expenses/{expense}/partial-payment', [ExpenseController::class, 'makePartialPayment'])->name('expenses.partial-payment');
@@ -152,6 +157,17 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/bagikan-promo/ai/settings', [GeminiPromoController::class, 'saveSettings'])->name('promos.ai.settings');
     Route::post('/bagikan-promo/ai/models', [GeminiPromoController::class, 'listModels'])->name('promos.ai.models');
     Route::delete('/bagikan-promo/ai/settings', [GeminiPromoController::class, 'deleteKey'])->name('promos.ai.delete-key');
+
+    // Admin: manajemen kode referral & pilihan bonus
+    Route::get('/kode-referral', [ReferralController::class, 'index'])->name('referrals.index');
+    Route::post('/kode-referral', [ReferralController::class, 'storeCode'])->name('referrals.store');
+    Route::post('/kode-referral/generate', [ReferralController::class, 'generateFromTransactions'])->name('referrals.generate');
+    Route::patch('/kode-referral/{referralCode}/toggle', [ReferralController::class, 'toggleCode'])->name('referrals.toggle');
+    Route::delete('/kode-referral/{referralCode}', [ReferralController::class, 'destroyCode'])->name('referrals.destroy');
+    Route::post('/kode-referral/bonuses', [ReferralController::class, 'storeBonus'])->name('referrals.bonuses.store');
+    Route::put('/kode-referral/bonuses/{referralBonus}', [ReferralController::class, 'updateBonus'])->name('referrals.bonuses.update');
+    Route::patch('/kode-referral/bonuses/{referralBonus}/toggle', [ReferralController::class, 'toggleBonus'])->name('referrals.bonuses.toggle');
+    Route::delete('/kode-referral/bonuses/{referralBonus}', [ReferralController::class, 'destroyBonus'])->name('referrals.bonuses.destroy');
 
 
     Route::prefix('transaksi/{transaksi}')->name('transaksi.')->group(function () {

@@ -8,6 +8,7 @@ use App\Models\Transaksi;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Balance;
+use App\Services\ReferralService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -82,6 +83,7 @@ class PaymentController extends Controller
                 if ($transaksi->status !== 'gagal') {
                     $transaksi->status = 'gagal';
                     $transaksi->save();
+                    app(ReferralService::class)->releaseCode($transaksi->referral_code_id);
                     Log::info("Transaksi {$orderId} dibatalkan — slot dikembalikan.");
                 }
                 return response()->json(['message' => 'Payment cancelled.']);
@@ -166,6 +168,14 @@ class PaymentController extends Controller
                 } else {
                     $this->deleteIncome($transaksi);
                 }
+
+                // Otomatis buatkan kode referral untuk customer setelah pembayaran terkonfirmasi
+                app(ReferralService::class)->ensureCodeForCustomer([
+                    'owner_user_id' => $transaksi->user_id,
+                    'owner_name' => $transaksi->customer_name,
+                    'owner_phone' => $transaksi->phone_number,
+                    'source_gateway_id' => $transaksi->transaction_id,
+                ]);
             });
 
             return response()->json(['message' => 'OK']);
@@ -285,6 +295,11 @@ private function buildWhatsappMessage(Gateway $transaksi): string
             $addSub = number_format($req->subtotal, 0, ',', '.');
             $lines[] = "- {$req->quantity}x {$addName} (Rp{$addSub})";
         }
+    }
+
+    if (!empty($transaksi->referral_code_used)) {
+        $bonusLabel = $transaksi->referral_bonus_name ?: 'Bonus Referral';
+        $lines[] = "Kode Referral: {$transaksi->referral_code_used} (Bonus: {$bonusLabel})";
     }
 
     if ($transaksi->customer_note) {
