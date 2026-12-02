@@ -94,26 +94,14 @@ private $processStatuses = [
         if ($user->isAdmin()) {
             // --- ADMIN LOGIC (Syncs Card & List) ---
             
-            // Check if user manually clicked filter button (flag sent from view)
-            $isManualFilter = $request->has('date_filter_applied');
-
-            // Default to Current Month ONLY IF no manual filter applied
-            // Saat mencari, jangan batasi ke bulan ini agar transaksi lama tetap ketemu
-            $isSearching = $request->filled('search');
-
-            if (!$isManualFilter && !$isSearching && !$request->filled('start_date') && !$request->filled('end_date')) {
-                $startOfMonth = Carbon::now()->startOfMonth()->format('Y-m-d');
-                $endOfMonth = Carbon::now()->endOfMonth()->format('Y-m-d');
-
-                // Apply to Cards & List
-                $cardQuery->whereDate('created_at', '>=', $startOfMonth)
-                          ->whereDate('created_at', '<=', $endOfMonth);
-                $listQuery->whereDate('created_at', '>=', $startOfMonth)
-                          ->whereDate('created_at', '<=', $endOfMonth);
-
-                // Inject defaults into Request so the View's DatePicker is filled
-                $request->merge(['start_date' => $startOfMonth, 'end_date' => $endOfMonth]);
-                $filterLabel = "Bulan Ini";
+            // Halaman gateway admin tidak punya input tanggal, jadi default-nya SEMUA booking
+            // (terbaru di atas). Filter tanggal hanya dipakai bila dikirim eksplisit bersama
+            // flag date_filter_applied, agar URL lama yang membawa start_date bulan ini
+            // tidak membuat daftar kosong.
+            if (!$request->has('date_filter_applied')) {
+                $request->query->remove('start_date');
+                $request->query->remove('end_date');
+                $filterLabel = "Semua Waktu";
             } else {
                 // If Admin manually filters
                 if ($request->filled('start_date')) {
