@@ -205,7 +205,11 @@ private $processStatuses = [
         if (!in_array($perPage, $perPageOptions)) $perPage = 10;
         
         $transactions = $listQuery->paginate($perPage)->withQueryString();
-        
+
+        // Dipakai view user maupun admin, jadi harus didefinisikan sebelum cabang user.
+        $processStatuses = $this->processStatuses;
+        $paymentStatuses = ['belum dibayar', 'dp', 'sudah dibayar'];
+
         if ($user->isUser()) {
              $userPacketIds = (clone $query)->distinct()->pluck('packet_id');
              $packetsForFilter = Packet::with('product')->whereIn('id', $userPacketIds)->orderBy('name')->get()->groupBy('product.name');
@@ -213,8 +217,6 @@ private $processStatuses = [
         }
 
         $packetsForFilter = Packet::with('product')->whereHas('product')->orderBy('name')->get()->groupBy('product.name');
-        $processStatuses = $this->processStatuses;
-        $paymentStatuses = ['belum dibayar', 'dp', 'sudah dibayar'];
 
         return view('admin.transaction_gateway.transaksiXendit', compact(
             'transactions', 'perPageOptions', 
