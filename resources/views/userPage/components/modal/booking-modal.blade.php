@@ -348,8 +348,8 @@ Perubahan dari versi sebelumnya:
                             <div class="bm-input-group">
                                 <span class="bm-input-prefix"
                                     style="color:var(--bm-blue);font-size:14px;font-weight:600;">Rp</span>
-                                <input type="number" class="bm-input bm-input-suffix" id="b_dp_amount" min="50000"
-                                    step="1000" placeholder="Minimal 50.000" oninput="bookingOnDpInput()">
+                                <input type="text" inputmode="numeric" autocomplete="off" class="bm-input bm-input-suffix" id="b_dp_amount"
+                                    placeholder="Minimal 50.000" oninput="bookingOnDpInput()">
                             </div>
                             <div class="invalid-feedback d-none" id="err_dp_amount">
                                 DP minimal Rp 50.000 dan tidak boleh melebihi total harga (paket + tambahan).
@@ -1735,7 +1735,7 @@ JAVASCRIPT — IIFE UTAMA
         }
 
         function getDpAmount() {
-            return parseInt(document.getElementById('b_dp_amount').value, 10) || 0;
+            return parseInt(String(document.getElementById('b_dp_amount').value).replace(/\D/g, ''), 10) || 0;
         }
 
         function updatePaymentCardStyles() {
@@ -1809,7 +1809,6 @@ JAVASCRIPT — IIFE UTAMA
             dpWrap.classList.toggle('d-none', !isDp);
 
             if (isDp) {
-                document.getElementById('b_dp_amount').max = getTotalPrice();
                 updateDpRemainingHint();
             } else {
                 document.getElementById('b_dp_amount').value = '';
@@ -1820,6 +1819,9 @@ JAVASCRIPT — IIFE UTAMA
         };
 
         window.bookingOnDpInput = function () {
+            const dpInput = document.getElementById('b_dp_amount');
+            const digits = dpInput.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+            dpInput.value = digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
             document.getElementById('b_dp_amount').classList.remove('is-invalid');
             document.getElementById('err_dp_amount').classList.add('d-none');
             updateDpRemainingHint();

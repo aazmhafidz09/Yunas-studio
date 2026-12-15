@@ -337,7 +337,7 @@
                     @csrf @method('PUT')
                     <input type="hidden" name="field" value="status"><input type="hidden" name="value" value="dp"><input type="hidden" name="redirect_to" value="dashboard">
                     <div class="modal-header"><h5 class="modal-title">Masukkan Jumlah DP</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                    <div class="modal-body"><input type="number" class="form-control" id="dp_amount_modal" name="dp_amount" min="0" required placeholder="Rp 0"></div>
+                    <div class="modal-body"><input type="text" inputmode="numeric" data-rupiah class="form-control" id="dp_amount_modal" name="dp_amount" required placeholder="Rp 0"></div>
                     <div class="modal-footer"><button type="submit" class="btn btn-primary">Simpan</button></div>
                 </form>
             </div>

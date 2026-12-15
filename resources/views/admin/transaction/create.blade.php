@@ -86,7 +86,7 @@
                                 <div class="col-md-6" id="dp-amount-container" style="display: none;">
                                     <div class="mb-3">
                                         <label for="dp_amount">Jumlah DP (Rp)</label>
-                                        <input type="number" class="form-control form-control-sm" id="dp_amount" name="dp_amount" value="{{ old('dp_amount') }}" min="0">
+                                        <input type="text" inputmode="numeric" data-rupiah class="form-control form-control-sm" id="dp_amount" name="dp_amount" value="{{ old('dp_amount') }}">
                                     </div>
                                 </div>
                                 <div class="col-md-6">
@@ -326,7 +326,7 @@
                 const subtotal = packetPrice + extraAdditionalsPrice;
                 const discount = parseFloat(discountInput.value) || 0;
                 const total = subtotal - discount > 0 ? subtotal - discount : 0;
-                const dpAmount = parseFloat(dpAmountInput.value) || 0;
+                const dpAmount = rupiahValue(dpAmountInput);
                 const remaining = total - dpAmount;
                 const selectedStatus = document.querySelector('.payment-status-radio:checked')?.value;
 

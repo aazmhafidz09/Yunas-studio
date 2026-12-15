@@ -7,6 +7,8 @@
  <script src="{{ URL::asset('/assets/libs/waypoints/waypoints.min.js')}}"></script>
  <script src="{{ URL::asset('/assets/libs/jquery-counterup/jquery-counterup.min.js')}}"></script>
 
+ <script src="{{ URL::asset('/assets/js/rupiah-input.js')}}"></script>
+
  @yield('script')
 
  <!-- App js -->

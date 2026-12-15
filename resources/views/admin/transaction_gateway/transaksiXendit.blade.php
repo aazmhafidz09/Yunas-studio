@@ -607,11 +607,11 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label">Total Biaya (Rp) <span class="text-danger">*</span></label>
-                                <input type="number" class="form-control" name="total_price" min="0" required>
+                                <input type="text" inputmode="numeric" data-rupiah class="form-control" name="total_price" required>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label">Down Payment (Rp)</label>
-                                <input type="number" class="form-control" name="dp_amount" min="0">
+                                <input type="text" inputmode="numeric" data-rupiah class="form-control" name="dp_amount">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label">Diskon (Rp)</label>
@@ -819,6 +819,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 FIELDS.forEach(f => {
                     const input = editForm.elements[f];
                     if (input) input.value = btn.dataset[f] ?? '';
+                    if (input && input.hasAttribute('data-rupiah')) input.dispatchEvent(new Event('input', { bubbles: true }));
                 });
                 editModal.show();
             }
@@ -1143,7 +1144,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     {{-- Only shown for DP --}}
                     <div class="mb-3" id="dp_amount_container">
                         <label for="dp_amount_modal" class="form-label">Jumlah DP (Rp)</label>
-                        <input type="number" class="form-control" id="dp_amount_modal" name="dp_amount" min="0">
+                        <input type="text" inputmode="numeric" data-rupiah class="form-control" id="dp_amount_modal" name="dp_amount">
                     </div>
                     
                     {{-- Shown for both DP and Lunas --}}

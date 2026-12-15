@@ -1218,7 +1218,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     {{-- Only shown for DP --}}
                     <div class="mb-3" id="dp_amount_container">
                         <label for="dp_amount_modal" class="form-label">Jumlah DP (Rp)</label>
-                        <input type="number" class="form-control" id="dp_amount_modal" name="dp_amount" min="0">
+                        <input type="text" inputmode="numeric" data-rupiah class="form-control" id="dp_amount_modal" name="dp_amount">
                     </div>
                     
                     {{-- Shown for both DP and Lunas --}}
