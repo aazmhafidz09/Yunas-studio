@@ -181,8 +181,14 @@ private $processStatuses = [
 
         // 5. Get List Data
         $sortBy = $request->input('sort_by', 'created_at');
-        $sortDirection = $request->input('sort_direction', 'desc');
-        if (in_array($sortBy, ['total_price', 'created_at'])) {
+        $sortDirection = strtolower($request->input('sort_direction', 'desc')) === 'asc' ? 'asc' : 'desc';
+        if ($sortBy === 'session_date') {
+            // Booking tanpa tanggal sesi selalu di bawah; tanggal sama diurutkan per jam.
+            $listQuery->orderByRaw('session_date IS NULL')
+                ->orderBy('session_date', $sortDirection)
+                ->orderBy('session_time', $sortDirection)
+                ->orderBy('created_at', 'desc');
+        } elseif (in_array($sortBy, ['total_price', 'created_at'])) {
             $listQuery->orderBy($sortBy, $sortDirection);
         } else {
             $listQuery->orderBy('created_at', 'desc');
